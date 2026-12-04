@@ -108,6 +108,30 @@ class TestRobustness(TransactionCase):
         # unreserve
         move1._do_unreserve()
 
+    def test_reactivate_location_with_stock(self):
+        location = self.env['stock.location'].create({
+            'name': 'Archived location with stock',
+            'usage': 'internal',
+            'active': False,
+        })
+        self.env['stock.quant']._update_available_quantity(
+            self.product1, location, 1,
+        )
+
+        with self.assertRaises(UserError), self.cr.savepoint():
+            location.write({'active': True, 'scrap_location': True})
+
+        location.write({'active': True})
+        self.assertTrue(location.active)
+        self.assertEqual(sum(location.quant_ids.mapped('quantity')), 1)
+
+        with self.assertRaises(UserError), self.cr.savepoint():
+            location.write({'active': False})
+        with self.assertRaises(UserError), self.cr.savepoint():
+            location.write({'usage': 'customer'})
+        with self.assertRaises(UserError), self.cr.savepoint():
+            location.write({'scrap_location': True})
+
     def test_package_unpack(self):
         """ Unpack a package that contains quants with a reservation
         should also remove the package on the reserved move lines.
