@@ -87,7 +87,9 @@ class Location(models.Model):
                     )
                 )
 
-        if "usage" in values or "scrap_location" in values or "active" in values:
+        if "usage" in values or "scrap_location" in values or (
+            "active" in values and not values["active"]
+        ):
             modified_locations = self.filtered(
                 lambda l: any(
                     l[f] != values[f] if f in values else False
