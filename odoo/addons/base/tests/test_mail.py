@@ -3,11 +3,15 @@
 
 
 from email.mime.multipart import MIMEMultipart
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from odoo.tests.common import BaseCase
 from odoo.tests.common import SavepointCase
 from odoo.tools import html_sanitize, append_content_to_html, plaintext2html, email_split, misc, decode_smtp_header
+from odoo.tools.mail import (
+    _Cleaner, _normalize_html_comments, _remove_html_encoding_declarations,
+    _remove_meta_charset_declarations,
+)
 
 from . import test_mail_examples
 
@@ -25,6 +29,282 @@ class TestSanitizer(BaseCase):
         for content, expected in cases:
             html = html_sanitize(content)
             self.assertEqual(html, expected, 'html_sanitize is broken')
+
+    def test_malformed_html_comment_sanitization(self):
+        source = '<!--><script>marker</script><!--->--!>'
+        self.assertEqual(
+            _normalize_html_comments(source),
+            '<!-- --><script>marker</script><!-- -->--!>'
+        )
+        html = html_sanitize(source, silent=False)
+        self.assertNotIn('<script', html.lower())
+        self.assertNotIn('--!>', html)
+
+    def test_comment_normalization_preserves_text_and_attributes(self):
+        source = '<a href="https://example.com/path--!>segment" title="Use --!>">Keep --!> verbatim</a>'
+        self.assertEqual(_normalize_html_comments(source), source)
+
+        sanitized = html_sanitize(source, silent=False)
+        self.assertEqual(sanitized.count('--!'), 3)
+
+        comment = '<!-- safe --!>text'
+        self.assertEqual(_normalize_html_comments(comment), '<!-- safe -->text')
+
+    def test_comment_normalization_tracks_attribute_value_states(self):
+        source = "<p title=it's><!--x--!><img src=x onerror=alert(1)>--></p>"
+        self.assertEqual(_normalize_html_comments(source), source.replace('--!>', '-->'))
+        self.assertNotIn('onerror', html_sanitize(source, silent=False).lower())
+
+        bogus_declaration = '<!foo value="x><!-- x --!><img src=x onerror=alert(1)> -->'
+        self.assertEqual(
+            _normalize_html_comments(bogus_declaration),
+            '<!foo value="x><!-- x --><img src=x onerror=alert(1)> -->'
+        )
+        self.assertNotIn('onerror', html_sanitize(bogus_declaration, silent=False).lower())
+
+    def test_sanitizer_removes_unsafe_comment_nodes(self):
+        cases = [
+            '<p 1="><!--><img src=x onerror=alert(1)> -->">',
+            '<p 1="><!---><img src=x onerror=alert(1)> -->">',
+            '<p 1="><!-- x --!><img src=x onerror=alert(1)> -->">',
+            '<p\u00a0title="x><!-- x --!><img src=x onerror=alert(1)> -->">',
+            '<script>text</script/x><!-- x --!><img src=x onerror=alert(1)> -->',
+        ]
+        for source in cases:
+            sanitized = html_sanitize(source, silent=False)
+            self.assertNotIn('onerror', sanitized.lower(), source)
+
+        source = '<p>before<!-- safe comment -->after</p>'
+        self.assertEqual(html_sanitize(source, silent=False), source)
+
+        source = '<p>before<!-->unsafe--><!--->unsafe-->after<!-- safe -->end</p>'
+        cleaned = _Cleaner(comments=False).clean_html(source)
+        self.assertEqual(cleaned, '<p>beforeafter<!-- safe -->end</p>')
+
+        legacy_comment = Mock(text=' x --!><img src=x onerror=alert(1)> ')
+        doc = Mock()
+        doc.iter.side_effect = [iter(()), iter((legacy_comment,))]
+        with patch('odoo.tools.mail.clean.Cleaner.__call__'):
+            _Cleaner(comments=False)(doc)
+        legacy_comment.drop_tree.assert_called_once_with()
+
+    def test_comment_normalization_ignores_spaced_dash_and_bogus_declaration(self):
+        spaced_dash = '<!-- note -- >https://example.com/path--!>'
+        self.assertEqual(
+            _normalize_html_comments(spaced_dash),
+            '<!-- note -- >https://example.com/path-->'
+        )
+
+        bogus_declaration = '<!foo>https://example.com/path--!>'
+        self.assertEqual(_normalize_html_comments(bogus_declaration), bogus_declaration)
+
+        attack = '<!-- a -- > b --!><img src=x onerror=alert(1)> -->'
+        self.assertEqual(
+            _normalize_html_comments(attack),
+            '<!-- a -- > b --><img src=x onerror=alert(1)> -->'
+        )
+        self.assertNotIn('onerror', html_sanitize(attack, silent=False).lower())
+
+    def test_comment_normalization_matches_cleaner_raw_text_elements(self):
+        for tag in ('title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'):
+            source = '<%s><!-- x --!><img src=x onerror=alert(1)> --></%s>' % (tag, tag)
+            self.assertEqual(_normalize_html_comments(source), source.replace('--!>', '-->'), tag)
+
+        for tag in ('script', 'style'):
+            source = '<%s><!-- x --!></%s>' % (tag, tag)
+            self.assertEqual(_normalize_html_comments(source), source, tag)
+
+        for tag in ('xmp', 'noembed', 'plaintext'):
+            source = '<%s><!-- x --!><img src=x onerror=alert(1)> --></%s>' % (tag, tag)
+            sanitized = html_sanitize(source, silent=False)
+            self.assertNotIn('onerror', sanitized.lower(), tag)
+
+    def test_rawtext_unquoted_value_ending_in_slash(self):
+        for tag in ('script', 'style'):
+            source = '<%s data-x=1/><!-- inside --!></%s><!-- outside --!>' % (tag, tag)
+            expected = '<%s data-x=1/><!-- inside --!></%s><!-- outside -->' % (tag, tag)
+            self.assertEqual(_normalize_html_comments(source), expected)
+
+            source = '<%s data-x=1/><meta charset=x encoding=y></%s><meta charset=z>' % (tag, tag)
+            expected = '<%s data-x=1/><meta charset=x encoding=y></%s><meta>' % (tag, tag)
+            self.assertEqual(_remove_meta_charset_declarations(source), expected)
+            expected = '<%s data-x=1/><meta charset=x encoding=y></%s><meta charset=z>' % (tag, tag)
+            self.assertEqual(_remove_html_encoding_declarations(source), expected)
+
+        style = '<style data-x=1/><!--a{background:url("https://example.com/a--!>b")}--></style>'
+        sanitized = html_sanitize(style, sanitize_tags=False, silent=False)
+        self.assertIn('https://example.com/a--!>b', sanitized)
+
+        for start_tag in ('<style/>', '<style data-x="1"/>', '<style data-x=1 />', '<style disabled/>'):
+            source = start_tag + '<!-- outside --!><p>text</p>'
+            self.assertEqual(_normalize_html_comments(source), source.replace('--!>', '-->'))
+
+    def test_comment_normalization_matches_legacy_rawtext_closing_tags(self):
+        for tag, closing_tag in (('script', '</script x>'), ('style', '</style/>')):
+            source = '<%s>body%s<!-- x --!><img src=x onerror=alert(1)> --></%s>' % (
+                tag, closing_tag, tag
+            )
+            self.assertEqual(_normalize_html_comments(source), source.replace('--!>', '-->'), tag)
+            sanitized = html_sanitize(source, silent=False)
+            self.assertNotIn('onerror', sanitized.lower(), tag)
+
+    def test_comment_normalization_incomplete_rawtext_closing_tags(self):
+        for tag in ('script', 'style'):
+            source = '<%s><!--' % tag + ('</%s ' % tag) * 10000
+            self.assertEqual(_normalize_html_comments(source), source)
+
+    def test_meta_charset_removal_preserves_context(self):
+        comment = '<p>before</p><!-- <meta --charset=x><img src="https://example.com/tracker"> -->'
+        normalized_comment = _normalize_html_comments(comment)
+        self.assertEqual(normalized_comment, comment)
+        self.assertEqual(_remove_meta_charset_declarations(normalized_comment), comment)
+        sanitized = html_sanitize(comment, silent=False)
+        comment_start = sanitized.index('<!--')
+        comment_end = sanitized.index('-->', comment_start)
+        tracker = sanitized.index('example.com/tracker')
+        self.assertLess(comment_start, tracker)
+        self.assertLess(tracker, comment_end)
+
+        tag = '<meta content="text/html; charset=legacy" data-charset="legacy" charset="utf-8" charset="windows-1252">'
+        self.assertEqual(
+            _remove_meta_charset_declarations(tag),
+            '<meta content="text/html; charset=legacy" data-charset="legacy">'
+        )
+
+        for tag in ('<meta/charset="windows-1252">', '<meta / charset="utf-8">'):
+            self.assertEqual(_remove_meta_charset_declarations(tag), '<meta>')
+
+        marked_section = '<p>a</p><![foo]><meta charset="utf-8">'
+        self.assertEqual(
+            _remove_meta_charset_declarations(marked_section),
+            '<p>a</p><![foo]><meta>'
+        )
+        self.assertNotIn('Unknown error when sanitizing', html_sanitize(marked_section))
+
+        many_meta_tags = '<meta charset="utf-8">' * 1000
+        self.assertEqual(_remove_meta_charset_declarations(many_meta_tags), '<meta>' * 1000)
+
+        long_space_tag = '<meta' + (' ' * 10000) + 'charset="utf-8">'
+        self.assertEqual(_remove_meta_charset_declarations(long_space_tag), '<meta>')
+
+        quoted_tag = '<div title="<meta charset=utf-8>"></div>'
+        self.assertEqual(_remove_meta_charset_declarations(quoted_tag), quoted_tag)
+
+        for tag in ('script', 'style'):
+            source = '<%s>"<meta charset=inside>"</%s><meta charset=outside>' % (tag, tag)
+            expected = '<%s>"<meta charset=inside>"</%s><meta>' % (tag, tag)
+            self.assertEqual(_remove_meta_charset_declarations(source), expected)
+
+    def test_meta_charset_removal_preserves_spaced_dash_comments(self):
+        comment = '<!-- a -- ><meta -- charset=x><img src="https://example.com/tracker">'
+        with patch('html.parser.HTMLParser.feed', side_effect=AssertionError('HTMLParser used')):
+            for ending in (' -->', ''):
+                source = '<p>before</p>' + comment + ending
+                self.assertEqual(_remove_meta_charset_declarations(source), source)
+                sanitized = html_sanitize(source, silent=False)
+                if 'example.com/tracker' in sanitized:
+                    comment_start = sanitized.index('<!--')
+                    comment_end = sanitized.index('-->', comment_start)
+                    self.assertLess(comment_start, sanitized.index('example.com/tracker'))
+                    self.assertLess(sanitized.index('example.com/tracker'), comment_end)
+
+            source = comment + ' --><meta charset=y>'
+            self.assertEqual(_remove_meta_charset_declarations(source), comment + ' --><meta>')
+
+    def test_removed_attributes_preserve_adjacent_attribute_separator(self):
+        source = '<meta charset="utf-8"foo style="display:none"><p>Text</p>'
+        expected = '<meta foo style="display:none"><p>Text</p>'
+        self.assertEqual(_remove_meta_charset_declarations(source), expected)
+        sanitized = html_sanitize(source, sanitize_tags=False, silent=False)
+        self.assertNotIn('<metafoo', sanitized.lower())
+        self.assertIn('<p>Text</p>', sanitized)
+
+        source = '<p encoding="utf-8"title="kept">Text</p>'
+        self.assertEqual(_remove_html_encoding_declarations(source), '<p title="kept">Text</p>')
+        self.assertEqual(html_sanitize(source, sanitize_tags=False, silent=False), '<p title="kept">Text</p>')
+
+    def test_encoding_removal_preserves_html_context(self):
+        comment = '<!--<meta encoding=x>><img src="https://example.com/tracker"> -->'
+        for prefix in ('', '<p>before</p>'):
+            source = prefix + comment
+            self.assertEqual(_remove_html_encoding_declarations(source), source)
+            sanitized = html_sanitize(source, silent=False)
+            if 'example.com/tracker' in sanitized:
+                comment_start = sanitized.index('<!--')
+                comment_end = sanitized.index('-->', comment_start)
+                self.assertLess(comment_start, sanitized.index('example.com/tracker'))
+                self.assertLess(sanitized.index('example.com/tracker'), comment_end)
+
+        quoted = '<p title="<meta encoding=x>" data-encoding="keep">encoding=x</p>'
+        self.assertEqual(_remove_html_encoding_declarations(quoted), quoted)
+        self.assertIn('encoding=x', html_sanitize(quoted, silent=False))
+
+        tag = '<p data-encoding="keep" title="encoding=x" encoding="utf-8" ENCODING=latin1>text</p>'
+        expected = '<p data-encoding="keep" title="encoding=x">text</p>'
+        self.assertEqual(_remove_html_encoding_declarations(tag), expected)
+
+        xml = '<?xml version="1.0" encoding="iso-8859-1"?><p>text</p>'
+        self.assertEqual(_remove_html_encoding_declarations(xml), '<?xml version="1.0"?><p>text</p>')
+        self.assertEqual(html_sanitize(xml, silent=False), '<p>text</p>')
+
+        script = '<script>"<meta encoding=x>"</script><p encoding=y>text</p>'
+        self.assertEqual(
+            _remove_html_encoding_declarations(script),
+            '<script>"<meta encoding=x>"</script><p>text</p>'
+        )
+
+    def test_meta_charset_removal_tracks_multiline_positions(self):
+        source = (
+            '<meta charset="first">\n'
+            'á<meta content="keep\nvalue" charset="second"><meta charset="third">\r\n'
+            '<p>text</p>\n\n  <meta charset="last">\nend'
+        )
+        expected = (
+            '<meta>\n'
+            'á<meta content="keep\nvalue"><meta>\r\n'
+            '<p>text</p>\n\n  <meta>\nend'
+        )
+        self.assertEqual(_remove_meta_charset_declarations(source), expected)
+
+    def test_meta_charset_removal_after_marked_sections(self):
+        source = '<p>a</p><![foo]><meta charset="first">\n<![\n?]>\n<meta charset="second">'
+        expected = '<p>a</p><![foo]><meta>\n<![\n?]>\n<meta>'
+        self.assertEqual(_remove_meta_charset_declarations(source), expected)
+        self.assertNotIn('Unknown error when sanitizing', html_sanitize(source, silent=False))
+        with patch('html.parser.HTMLParser.feed', side_effect=NotImplementedError('legacy parser error')):
+            for suffix in ('', '<meta charset="utf-8">'):
+                self.assertEqual(html_sanitize('<p>a</p><![foo]>' + suffix, silent=False), '<p>a</p>')
+        cdata = '<![CDATA[<meta charset="inside">]]><meta charset="outside">'
+        self.assertEqual(
+            _remove_meta_charset_declarations(cdata),
+            '<![CDATA[<meta charset="inside">]]><meta>'
+        )
+
+    def test_meta_charset_removal_without_html_parser(self):
+        source = '<meta charset="first">' + '<a' * 20000 + '><meta charset="last">'
+        expected = '<meta>' + '<a' * 20000 + '><meta>'
+        with patch('html.parser.HTMLParser.feed', side_effect=AssertionError('HTMLParser used')):
+            self.assertEqual(_remove_meta_charset_declarations(source), expected)
+            no_meta = '<a' * 20000
+            self.assertEqual(_remove_meta_charset_declarations(no_meta), no_meta)
+
+        source = '<a' * 20000 + '<meta charset="inside">'
+        self.assertEqual(_remove_meta_charset_declarations(source), source)
+
+    def test_meta_charset_removal_preserves_oversized_numeric_entities(self):
+        entity = '&#' + '9' * 5000 + ';'
+        cases = [
+            ('<p>before ' + entity + ' after</p>', '<p>before ' + entity + ' after</p>'),
+            ('<p>before ' + entity + ' after</p><meta charset=x>',
+             '<p>before ' + entity + ' after</p><meta>'),
+            ('<p title="' + entity + '">text</p>', '<p title="' + entity + '">text</p>'),
+            ('<meta title="' + entity + '" charset=x><p>text</p>',
+             '<meta title="' + entity + '"><p>text</p>'),
+        ]
+        with patch('html.parser.HTMLParser.feed', side_effect=ValueError('oversized entity')):
+            for source, expected in cases:
+                self.assertEqual(_remove_meta_charset_declarations(source), expected)
+                self.assertNotIn('Unknown error when sanitizing', html_sanitize(source, silent=False))
 
     def test_mako(self):
         cases = [

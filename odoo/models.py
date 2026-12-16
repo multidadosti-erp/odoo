@@ -83,9 +83,21 @@ regex_order = re.compile('^(\s*([a-z0-9:_]+|"[a-z0-9:_]+")(\s+(desc|asc))?\s*(,|
 regex_object_name = re.compile(r'^[a-z0-9_.]+$')
 regex_pg_name = re.compile(r'^[a-z_][a-z0-9_$]*$', re.I)
 regex_field_agg = re.compile(r'(\w+)(?::(\w+)(?:\((\w+)\))?)?')
+regex_read_group_spec = re.compile(r'(\w+)(?::(\w+))?\Z')
 
 AUTOINIT_RECALCULATE_STORED_FIELDS = 1000
 IMPORT_LOAD_CHUNK_DEFAULT = 1000
+
+
+def parse_read_group_spec(spec):
+    match = regex_read_group_spec.match(spec)
+    if not match:
+        raise ValueError(
+            'Invalid aggregate/groupby specification %r. '
+            'Expected a field name optionally followed by one nonempty suffix.' % spec
+        )
+    return match.groups()
+
 
 def check_object_name(name):
     """ Check if the given name is a valid model name.
@@ -2085,6 +2097,7 @@ class BaseModel(MetaModel('DummyModel', (object,), {'_register': False})):
             Helper method to collect important information about groupbys: raw
             field name, type, time information, qualified name, ...
         """
+        parse_read_group_spec(gb)
         split = gb.split(':')
         field_type = self._fields[split[0]].type
         gb_function = split[1] if len(split) == 2 else None

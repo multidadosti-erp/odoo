@@ -101,6 +101,11 @@ class _Cleaner(clean.Cleaner):
 
         super(_Cleaner, self).__call__(doc)
 
+        for comment in list(doc.iter(etree.Comment)):
+            text = comment.text or ''
+            if text.startswith(('>', '->')) or '--!>' in text or '-->' in text:
+                comment.drop_tree()
+
         # if we keep attributes but still remove classes
         if not getattr(self, 'safe_attrs_only', False) and self.strip_classes:
             for el in doc.iter(tag=etree.Element):
@@ -195,9 +200,7 @@ def html_sanitize(src, silent=True, sanitize_tags=True, sanitize_attributes=Fals
     if not src:
         return src
     src = ustr(src, errors='replace')
-    # html: remove encoding attribute inside tags
-    doctype = re.compile(r'(<[^>]*\s)(encoding=(["\'][^"\']*?["\']|[^\s\n\r>]+)(\s[^>]*|/)?>)', re.IGNORECASE | re.DOTALL)
-    src = doctype.sub(u"", src)
+    src = _remove_html_encoding_declarations(src)
 
     logger = logging.getLogger(__name__ + '.html_sanitize')
 
@@ -247,6 +250,8 @@ def html_sanitize(src, silent=True, sanitize_tags=True, sanitize_attributes=Fals
 
     try:
         # some corner cases make the parser crash (such as <SCRIPT/XSS SRC=\"http://ha.ckers.org/xss.js\"></SCRIPT> in test_mail)
+        src = _normalize_html_comments(src)
+        src = _remove_meta_charset_declarations(src)
         cleaner = _Cleaner(**kwargs)
         cleaned = cleaner.clean_html(src)
         assert isinstance(cleaned, pycompat.text_type)
@@ -280,6 +285,316 @@ def html_sanitize(src, silent=True, sanitize_tags=True, sanitize_attributes=Fals
         cleaned = cleaned[5:-6]
 
     return cleaned
+
+
+_meta_tag_start_re = re.compile(r'<meta\b', re.IGNORECASE)
+_html_encoding_re = re.compile(r'\bencoding\b', re.IGNORECASE)
+_html_attribute_re = re.compile(
+    r'''(?P<name>[^\s=/>]+)(?:\s*=\s*(?P<value>"[^"]*"|'[^']*'|[^\s>]+))?''',
+    re.DOTALL
+)
+
+
+_html_rawtext_elements = ('script', 'style')
+_html_rawtext_end_re = re.compile(
+    r'</\s*(script|style)(?=[\s/>])',
+    re.IGNORECASE
+)
+_html_comment_end_re = re.compile(r'--!?>')
+
+
+def _find_html_tag_end(src, start):
+    """Localiza o fim da tag e identifica fechamento fora dos valores de atributos."""
+    position = start + 1
+    while position < len(src) and src[position] not in '\t\n\r\f />':
+        position += 1
+
+    while position < len(src):
+        while position < len(src) and src[position].isspace():
+            position += 1
+        if position >= len(src):
+            return
+        if src[position] == '>':
+            return position + 1, False
+        if src[position] == '/':
+            if position + 1 < len(src) and src[position + 1] == '>':
+                return position + 2, True
+            position += 1
+            continue
+
+        while position < len(src) and src[position] not in '\t\n\r\f =/>':
+            position += 1
+        while position < len(src) and src[position].isspace():
+            position += 1
+        if position < len(src) and src[position] == '=':
+            position += 1
+            while position < len(src) and src[position].isspace():
+                position += 1
+            if position < len(src) and src[position] in ('"', "'"):
+                quote = src[position]
+                position += 1
+                while position < len(src) and src[position] != quote:
+                    position += 1
+                if position < len(src):
+                    position += 1
+            else:
+                while position < len(src) and not src[position].isspace() and src[position] != '>':
+                    position += 1
+
+def _iter_html_start_tags(src):
+    """Localiza tags de abertura em uma passagem, preservando os contextos HTML."""
+    position = 0
+    source_length = len(src)
+    while position < source_length:
+        start = src.find('<', position)
+        if start == -1:
+            break
+        if src.startswith('<!-->', start):
+            position = start + 5
+            continue
+        if src.startswith('<!--->', start):
+            position = start + 6
+            continue
+        if src.startswith('<!--', start):
+            comment_end = _html_comment_end_re.search(src, start + 4)
+            if not comment_end:
+                break
+            position = comment_end.end()
+            continue
+        if src[start:start + 9].lower() == '<![cdata[':
+            end = src.find(']]>', start + 9)
+            if end == -1:
+                break
+            position = end + 3
+            continue
+        if (src[start:start + 5].lower() == '<?xml' and start + 5 < source_length
+                and (src[start + 5].isspace() or src[start + 5] in '?>')):
+            tag_end = _find_html_tag_end(src, start)
+            if tag_end is None:
+                break
+            end, _ = tag_end
+            yield start, end, '?xml'
+            position = end
+            continue
+        if src.startswith('<!', start) or src.startswith('<?', start):
+            end = src.find('>', start + 2)
+            if end == -1:
+                break
+            position = end + 1
+            continue
+
+        is_end_tag = src.startswith('</', start)
+        name_start = start + (2 if is_end_tag else 1)
+        if name_start >= source_length or not (
+                'a' <= src[name_start] <= 'z' or 'A' <= src[name_start] <= 'Z'):
+            position = start + 1
+            continue
+
+        name_end = name_start
+        while name_end < source_length and src[name_end] not in '\t\n\r\f />':
+            name_end += 1
+        tag_name = src[name_start:name_end].lower()
+        tag_end = _find_html_tag_end(src, start)
+        if tag_end is None:
+            break
+        end, is_self_closing = tag_end
+        position = end
+
+        if not is_end_tag:
+            yield start, end, tag_name
+        if not is_end_tag and tag_name in _html_rawtext_elements and not is_self_closing:
+            rawtext_end = _html_rawtext_end_re.search(src, position)
+            while rawtext_end and rawtext_end.group(1).lower() != tag_name:
+                rawtext_end = _html_rawtext_end_re.search(src, rawtext_end.end())
+            if not rawtext_end:
+                break
+            position = rawtext_end.start()
+
+
+def _remove_html_attributes(src, remove_encoding=False, remove_meta_charset=False):
+    """Remove apenas os atributos solicitados das tags de abertura reais."""
+    replacements = []
+    for start, end, tag_name in _iter_html_start_tags(src):
+        if not remove_encoding and not (remove_meta_charset and tag_name == 'meta'):
+            continue
+        original_tag = src[start:end]
+
+        removals = []
+        position = 1 + len(tag_name)
+        while position < len(original_tag):
+            attribute_start = position
+            while position < len(original_tag) and (
+                    original_tag[position].isspace() or original_tag[position] == '/'):
+                position += 1
+            if position >= len(original_tag) or original_tag[position] == '>':
+                break
+
+            match = _html_attribute_re.match(original_tag, position)
+            if not match:
+                position += 1
+                continue
+            name = match.group('name').lower()
+            if ((remove_encoding and name == 'encoding' and match.group('value') is not None) or
+                    (remove_meta_charset and tag_name == 'meta' and name == 'charset')):
+                removals.append((attribute_start, match.end()))
+            position = match.end()
+
+        cleaned_tag = original_tag
+        if removals:
+            parts = []
+            previous_end = 0
+            for attribute_start, attribute_end in removals:
+                parts.append(original_tag[previous_end:attribute_start])
+                next_char = original_tag[attribute_end:attribute_end + 1]
+                if (next_char and not next_char.isspace() and next_char not in '/>' and
+                        not (tag_name == '?xml' and original_tag.startswith('?>', attribute_end))):
+                    parts.append(' ')
+                previous_end = attribute_end
+            parts.append(original_tag[previous_end:])
+            cleaned_tag = ''.join(parts)
+
+        if cleaned_tag != original_tag:
+            replacements.append((start, start + len(original_tag), cleaned_tag))
+
+    if replacements:
+        parts = []
+        previous_end = 0
+        for start, end, cleaned_tag in replacements:
+            parts.append(src[previous_end:start])
+            parts.append(cleaned_tag)
+            previous_end = end
+        parts.append(src[previous_end:])
+        src = ''.join(parts)
+
+    return src
+
+
+def _remove_html_encoding_declarations(src):
+    """Remove declarações encoding sem alterar comentários ou valores citados."""
+    if not _html_encoding_re.search(src):
+        return src
+    return _remove_html_attributes(src, remove_encoding=True)
+
+
+def _remove_meta_charset_declarations(src):
+    """Remove atributos charset de tags meta reais, preservando os demais dados."""
+    if not _meta_tag_start_re.search(src):
+        return src
+    return _remove_html_attributes(src, remove_meta_charset=True)
+
+
+def _normalize_html_comments(src):
+    """Normaliza limites malformados de comentários sem alterar texto ou atributos."""
+    if '<!--' not in src:
+        return src
+
+    def find_comment_end(start):
+        """Retorna o primeiro terminador de comentário reconhecido, se houver."""
+        position = start
+        while position < len(src):
+            if src.startswith('--!>', position):
+                return position, position + 4, True
+            if src.startswith('-->', position):
+                return position, position + 3, False
+            position += 1
+
+    def find_bogus_declaration_end(start):
+        end = src.find('>', start + 2)
+        return end + 1 if end != -1 else None
+
+    def find_doctype_end(start):
+        quote = None
+        position = start + 1
+        while position < len(src):
+            char = src[position]
+            if quote:
+                if char == quote:
+                    quote = None
+            elif char in ('"', "'"):
+                quote = char
+            elif char == '>':
+                return position + 1
+            position += 1
+
+    parts = []
+    position = 0
+    source_length = len(src)
+    while position < source_length:
+        if src[position] != '<':
+            next_tag = src.find('<', position)
+            if next_tag == -1:
+                next_tag = source_length
+            parts.append(src[position:next_tag])
+            position = next_tag
+            continue
+
+        if src.startswith('<!-->', position):
+            parts.append('<!-- -->')
+            position += 5
+            continue
+        if src.startswith('<!--->', position):
+            parts.append('<!-- -->')
+            position += 6
+            continue
+        if src.startswith('<!--', position):
+            terminator = find_comment_end(position + 4)
+            if terminator and terminator[2]:
+                parts.append(src[position:terminator[0]])
+                parts.append('-->')
+                position = terminator[1]
+            elif terminator:
+                parts.append(src[position:terminator[1]])
+                position = terminator[1]
+            else:
+                parts.append(src[position:])
+                break
+            continue
+
+        if src.startswith('<!', position) or src.startswith('<?', position):
+            is_doctype = (
+                src[position:position + 9].lower() == '<!doctype' and
+                (position + 9 == source_length or src[position + 9].isspace() or src[position + 9] == '>')
+            )
+            tag_end = find_doctype_end(position) if is_doctype else find_bogus_declaration_end(position)
+            if tag_end is None:
+                parts.append(src[position:])
+                break
+            parts.append(src[position:tag_end])
+            position = tag_end
+            continue
+
+        is_end_tag = src.startswith('</', position)
+        name_start = position + (2 if is_end_tag else 1)
+        if name_start >= source_length or not (
+                'a' <= src[name_start] <= 'z' or 'A' <= src[name_start] <= 'Z'):
+            parts.append(src[position])
+            position += 1
+            continue
+
+        name_end = name_start
+        while name_end < source_length and src[name_end] not in '\t\n\r\f />':
+            name_end += 1
+        tag_name = src[name_start:name_end].lower()
+        end_info = _find_html_tag_end(src, position)
+        if end_info is None:
+            parts.append(src[position:])
+            break
+        tag_end, is_self_closing = end_info
+
+        parts.append(src[position:tag_end])
+        position = tag_end
+        is_rawtext_tag = not is_end_tag and tag_name in _html_rawtext_elements
+        if is_rawtext_tag and not is_self_closing:
+            rawtext_end = _html_rawtext_end_re.search(src, position)
+            while rawtext_end and rawtext_end.group(1).lower() != tag_name:
+                rawtext_end = _html_rawtext_end_re.search(src, rawtext_end.end())
+            if not rawtext_end:
+                parts.append(src[position:])
+                break
+            parts.append(src[position:rawtext_end.start()])
+            position = rawtext_end.start()
+
+    return ''.join(parts)
 
 #----------------------------------------------------------
 # HTML/Text management
