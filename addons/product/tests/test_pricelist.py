@@ -103,3 +103,115 @@ class TestPricelist(TransactionCase):
         test_unit_price(3500, kg, (tonne_price - 10) / 1000.0)
         test_unit_price(2, tonne, tonne_price)
         test_unit_price(3, tonne, tonne_price - 10)
+
+    def test_rule_selection_with_variants_and_partners(self):
+        category = self.env['product.category'].create({'name': 'Price parent'})
+        child_category = self.env['product.category'].create({
+            'name': 'Price child',
+            'parent_id': category.id,
+        })
+        attribute = self.env['product.attribute'].create({'name': 'Price size'})
+        values = self.env['product.attribute.value'].create([
+            {'name': 'Small', 'attribute_id': attribute.id},
+            {'name': 'Large', 'attribute_id': attribute.id},
+        ])
+        template = self.env['product.template'].create({
+            'name': 'Pricelist variant test',
+            'list_price': 100,
+            'categ_id': child_category.id,
+            'attribute_line_ids': [(0, 0, {
+                'attribute_id': attribute.id,
+                'value_ids': [(6, 0, values.ids)],
+            })],
+        })
+        first, second = template.product_variant_ids
+        partner = self.env['res.partner'].create({'name': 'Pricelist customer'})
+        other_partner = self.env['res.partner'].create({'name': 'Other customer'})
+        pricelist = self.env['product.pricelist'].create({
+            'name': 'Rule selection test',
+            'item_ids': [(5, 0, 0)],
+        })
+        items = self.env['product.pricelist.item']
+        date = '2024-01-15'
+
+        self.assertEqual(
+            pricelist.get_product_price_rule(first, 1, partner, date), (100, False)
+        )
+        global_rule = items.create({
+            'pricelist_id': pricelist.id,
+            'applied_on': '3_global',
+            'fixed_price': 90,
+        })
+        self.assertEqual(
+            pricelist.get_product_price_rule(first, 1, partner, date),
+            (90, global_rule.id),
+        )
+
+        category_rule = items.create({
+            'pricelist_id': pricelist.id,
+            'applied_on': '2_product_category',
+            'categ_id': category.id,
+            'fixed_price': 85,
+        })
+        self.assertEqual(
+            pricelist.get_product_price_rule(first, 1, partner, date),
+            (85, category_rule.id),
+        )
+        template_rule = items.create({
+            'pricelist_id': pricelist.id,
+            'applied_on': '1_product',
+            'product_tmpl_id': template.id,
+            'fixed_price': 80,
+        })
+        variant_rule = items.create({
+            'pricelist_id': pricelist.id,
+            'applied_on': '0_product_variant',
+            'product_id': first.id,
+            'partner_id': partner.id,
+            'min_quantity': 2,
+            'date_start': '2024-01-01',
+            'date_end': '2024-01-31',
+            'fixed_price': 70,
+        })
+        self.assertEqual(
+            pricelist.get_product_price_rule(first, 2, partner, date),
+            (70, variant_rule.id),
+        )
+        self.assertEqual(
+            pricelist.get_product_price_rule(first, 1, partner, date),
+            (80, template_rule.id),
+        )
+        self.assertEqual(
+            pricelist.get_product_price_rule(second, 2, partner, date),
+            (80, template_rule.id),
+        )
+        self.assertEqual(
+            pricelist.get_product_price_rule(first, 2, other_partner, date),
+            (80, template_rule.id),
+        )
+        self.assertEqual(
+            pricelist.get_product_price_rule(first, 2, partner, '2024-02-01'),
+            (80, template_rule.id),
+        )
+        self.assertEqual(
+            pricelist.get_product_price_rule(template, 2, partner, date),
+            (80, template_rule.id),
+        )
+        self.assertEqual(
+            pricelist._compute_price_rule(
+                [(first, 2, partner), (second, 2, other_partner)], date=date,
+            ),
+            {first.id: (80, template_rule.id), second.id: (80, template_rule.id)},
+        )
+        self.assertEqual(
+            pricelist.with_context(uom_qty_change=True, old_price=123).get_product_price_rule(
+                first, 1, partner, date,
+            ),
+            (123, False),
+        )
+        self.assertEqual(
+            pricelist.with_context(uom_qty_change=True, old_price=123).get_product_price_rule(
+                first, 2, partner, date,
+            ),
+            (70, variant_rule.id),
+        )
