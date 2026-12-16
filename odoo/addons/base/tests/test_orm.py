@@ -182,6 +182,12 @@ class TestORM(TransactionCase):
                                   orderby='date DESC', lazy=False)
         self.assertEqual([item['date:day'] for item in res], days)
 
+    def test_read_group_rejects_malformed_groupby(self):
+        partners = self.env['res.partner']
+        for spec in ('name:month"', 'date:day:year', 'date:day\n'):
+            with self.assertRaises(ValueError):
+                partners._read_group_process_groupby(spec, None)
+
     def test_write_duplicate(self):
         p1 = self.env['res.partner'].create({'name': 'W'})
         (p1 + p1).write({'name': 'X'})
