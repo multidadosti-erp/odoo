@@ -5,7 +5,7 @@
 # this is important for the odoo.api.guess() that relies on signatures
 from collections import defaultdict
 from decorator import decorator
-from inspect import formatargspec, getfullargspec
+from inspect import Parameter, Signature, getfullargspec, signature
 import logging
 
 from . import pycompat
@@ -13,6 +13,19 @@ from . import pycompat
 unsafe_eval = eval
 
 _logger = logging.getLogger(__name__)
+
+
+def _format_signature(method):
+    method_signature = signature(method, follow_wrapped=False)
+    parameters = [
+        parameter.replace(annotation=Parameter.empty)
+        for parameter in method_signature.parameters.values()
+    ]
+    method_signature = method_signature.replace(
+        parameters=parameters,
+        return_annotation=Signature.empty,
+    )
+    return str(method_signature)[1:-1]
 
 
 class ormcache_counter(object):
@@ -67,7 +80,7 @@ class ormcache(object):
         """ Determine the function that computes a cache key from arguments. """
         if self.skiparg is None:
             # build a string that represents function code and evaluate it
-            args = formatargspec(*getfullargspec(self.method))[1:-1]
+            args = _format_signature(self.method)
             if self.args:
                 code = "lambda %s: (%s,)" % (args, ", ".join(self.args))
             else:
@@ -116,7 +129,7 @@ class ormcache_context(ormcache):
         assert self.skiparg is None, "ormcache_context() no longer supports skiparg"
         # build a string that represents function code and evaluate it
         spec = getfullargspec(self.method)
-        args = formatargspec(*spec)[1:-1]
+        args = _format_signature(self.method)
         cont_expr = "(context or {})" if 'context' in spec.args else "self._context"
         keys_expr = "tuple(%s.get(k) for k in %r)" % (cont_expr, self.keys)
         if self.args:
@@ -145,7 +158,7 @@ class ormcache_multi(ormcache):
 
         # key_multi computes the extra element added to the key
         spec = getfullargspec(self.method)
-        args = formatargspec(*spec)[1:-1]
+        args = _format_signature(self.method)
         code_multi = "lambda %s: %s" % (args, self.multi)
         self.key_multi = unsafe_eval(code_multi)
 
