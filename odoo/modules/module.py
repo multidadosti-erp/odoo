@@ -11,12 +11,12 @@ import inspect
 import itertools
 import logging
 import os
-import pkg_resources
 import re
 import sys
 import time
 import types
 import unittest
+import warnings
 import threading
 from operator import itemgetter
 from os.path import join as opj
@@ -26,6 +26,14 @@ import odoo.tools as tools
 import odoo.release as release
 from odoo import SUPERUSER_ID, api
 from odoo.tools import pycompat
+
+with warnings.catch_warnings():
+    warnings.filterwarnings(
+        "ignore",
+        message="pkg_resources is deprecated as an API.*",
+        category=UserWarning,
+    )
+    import pkg_resources
 
 MANIFEST_NAMES = ('__manifest__.py', '__openerp__.py')
 README = ['README.rst', 'README.md', 'README.txt']
