@@ -2,6 +2,7 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
 import ast
+from datetime import datetime, timedelta
 
 from odoo import SUPERUSER_ID
 from odoo.exceptions import UserError, ValidationError
@@ -22,6 +23,21 @@ class TestSafeEval(BaseCase):
         expected = (1, {"a": 9 * 2}, (True, False, None))
         actual = safe_eval('(1, {"a": 9 * 2}, (True, False, None))')
         self.assertEqual(actual, expected, "Simple python expressions are not working with safe_eval")
+
+    def test_safe_eval_keyword_arguments(self):
+        class FixedDateTime:
+            @staticmethod
+            def now():
+                return datetime(2026, 1, 1)
+
+        expression = "(DateTime.now() + timedelta(days=7)).strftime('%Y-%m-%d %H:%M:%S')"
+        result = safe_eval(expression, {'DateTime': FixedDateTime, 'timedelta': timedelta})
+        self.assertEqual(result, '2026-01-08 00:00:00')
+
+        with self.assertRaises(NameError):
+            safe_eval("dict(value=(1).__class__)")
+        with self.assertRaises(ValueError):
+            const_eval("dict(value=1)")
 
     def test_02_literal_eval(self):
         """ Try simple literal definition to verify it works with literal_eval """
