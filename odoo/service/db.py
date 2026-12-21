@@ -590,9 +590,6 @@ def list_db_incompatible(databases):
         except Exception:
             _logger.exception("Could not check compatibility of database '%s'", database_name)
             incompatible_databases.append(database_name)
-    for database_name in incompatible_databases:
-        # release connection
-        odoo.sql_db.close_db(database_name)
     return incompatible_databases
 
 
