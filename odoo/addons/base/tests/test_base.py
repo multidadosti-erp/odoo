@@ -3,6 +3,7 @@
 
 import ast
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 from odoo import SUPERUSER_ID
 from odoo.exceptions import UserError, ValidationError
@@ -38,6 +39,29 @@ class TestSafeEval(BaseCase):
             safe_eval("dict(value=(1).__class__)")
         with self.assertRaises(ValueError):
             const_eval("dict(value=1)")
+
+    def test_safe_eval_mail_channel_domain(self):
+        expression = """['|', '|',
+            ('public', '=', 'public'),
+            '&', ('public', '=', 'private'), ('channel_partner_ids', 'in', [user.partner_id.id]),
+            '&', ('public', '=', 'groups'), ('group_public_id', 'in', [g.id for g in user.groups_id])]"""
+        for group_ids in ([], [2, 5]):
+            user = SimpleNamespace(
+                partner_id=SimpleNamespace(id=42),
+                groups_id=[SimpleNamespace(id=group_id) for group_id in group_ids],
+            )
+            expected = ['|', '|',
+                        ('public', '=', 'public'),
+                        '&', ('public', '=', 'private'), ('channel_partner_ids', 'in', [42]),
+                        '&', ('public', '=', 'groups'), ('group_public_id', 'in', group_ids)]
+            self.assertEqual(safe_eval(expression, {'user': user}), expected)
+
+        self.assertEqual(safe_eval('([g for g in groups], g)', {'groups': [1, 2], 'g': 9}),
+                         ([1, 2], 9))
+        with self.assertRaises(NameError):
+            safe_eval('[g.__class__ for g in groups]', {'groups': [1]})
+        with self.assertRaises(ValueError):
+            const_eval('[g for g in (1, 2)]')
 
     def test_02_literal_eval(self):
         """ Try simple literal definition to verify it works with literal_eval """
