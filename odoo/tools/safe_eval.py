@@ -59,7 +59,8 @@ _POSSIBLE_OPCODES_P3 = [
 # opcodes necessary to build literal values
 _CONST_OPCODES = set(opmap[x] for x in [
     # stack manipulations
-    'POP_TOP', 'ROT_TWO', 'ROT_THREE', 'ROT_FOUR', 'DUP_TOP', 'DUP_TOPX',
+    'RESUME', 'RETURN_CONST',
+    'POP_TOP', 'ROT_TWO', 'ROT_THREE', 'ROT_FOUR', 'DUP_TOP', 'DUP_TOPX', 'COPY',
     'DUP_TOP_TWO',  # replaces DUP_TOPX in P3
     'LOAD_CONST',
     'RETURN_VALUE', # return the result of the literal/expr evaluation
@@ -77,6 +78,7 @@ _CONST_OPCODES = set(opmap[x] for x in [
 _EXPR_OPCODES = _CONST_OPCODES.union(set(opmap[x] for x in [
     'UNARY_POSITIVE', 'UNARY_NEGATIVE', 'UNARY_NOT',
     'UNARY_INVERT', 'BINARY_POWER', 'BINARY_MULTIPLY',
+    'BINARY_OP',
     'BINARY_DIVIDE', 'BINARY_FLOOR_DIVIDE', 'BINARY_TRUE_DIVIDE',
     'BINARY_MODULO', 'BINARY_ADD', 'BINARY_SUBTRACT', 'BINARY_SUBSCR',
     'BINARY_LSHIFT', 'BINARY_RSHIFT', 'BINARY_AND', 'BINARY_XOR',
@@ -95,10 +97,12 @@ _EXPR_OPCODES = _CONST_OPCODES.union(set(opmap[x] for x in [
 ] if x in opmap))
 
 _SAFE_OPCODES = _EXPR_OPCODES.union(set(opmap[x] for x in [
-    'GEN_START',  # added in 3.10
+    'GEN_START', 'RETURN_GENERATOR', 'CALL_INTRINSIC_1',
     'POP_BLOCK', 'POP_EXCEPT', # Seems to be a special-case of POP_BLOCK for P3
     'SETUP_LOOP', 'BREAK_LOOP', 'CONTINUE_LOOP',
     'MAKE_FUNCTION', 'CALL_FUNCTION',
+    'PUSH_NULL', 'CALL',
+    'FORMAT_VALUE', 'BUILD_STRING',
     'EXTENDED_ARG',  # P3.6 for long jump offsets.
     # P3: https://bugs.python.org/issue27213
     'CALL_FUNCTION_EX',
@@ -107,7 +111,8 @@ _SAFE_OPCODES = _EXPR_OPCODES.union(set(opmap[x] for x in [
     # Added in P3.7 https://bugs.python.org/issue26110
     'CALL_METHOD', 'LOAD_METHOD',
     'GET_ITER', 'FOR_ITER', 'YIELD_VALUE',
-    'JUMP_FORWARD', 'JUMP_IF_TRUE', 'JUMP_IF_FALSE', 'JUMP_ABSOLUTE',
+    'JUMP_FORWARD', 'JUMP_IF_TRUE', 'JUMP_IF_FALSE', 'JUMP_ABSOLUTE', 'JUMP_BACKWARD',
+    'END_FOR',
     # New in Python 2.7 - http://bugs.python.org/issue4715 :
     'JUMP_IF_FALSE_OR_POP', 'JUMP_IF_TRUE_OR_POP', 'POP_JUMP_IF_FALSE',
     'POP_JUMP_IF_TRUE', 'SETUP_EXCEPT', 'SETUP_FINALLY', 'END_FINALLY',
