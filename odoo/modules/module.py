@@ -5,8 +5,8 @@ import ast
 import functools
 from fnmatch import fnmatch
 import hashlib
-import imp
 import importlib
+from importlib.machinery import PathFinder
 import inspect
 import itertools
 import logging
@@ -46,49 +46,58 @@ class AddonsHook(object):
     """ Makes modules accessible through openerp.addons.* and odoo.addons.* """
 
     def find_module(self, name, path=None):
-        if name.startswith(('odoo.addons.', 'openerp.addons.'))\
-                and name.count('.') == 2:
+        if self._matches(name):
             return self
 
-    def load_module(self, name):
-        assert name not in sys.modules
+    def find_spec(self, name, path=None, target=None):
+        if self._matches(name):
+            return importlib.util.spec_from_loader(name, self, is_package=True)
 
-        # get canonical names
+    @staticmethod
+    def _matches(name):
+        return name.startswith(('odoo.addons.', 'openerp.addons.')) and name.count('.') == 2
+
+    @staticmethod
+    def _canonical_names(name):
         odoo_name = re.sub(r'^openerp.addons.(\w+)$', r'odoo.addons.\g<1>', name)
         openerp_name = re.sub(r'^odoo.addons.(\w+)$', r'openerp.addons.\g<1>', odoo_name)
+        return odoo_name, openerp_name
 
-        assert odoo_name not in sys.modules
-        assert openerp_name not in sys.modules
+    def create_module(self, spec):
+        odoo_name, _openerp_name = self._canonical_names(spec.name)
+        return types.ModuleType(odoo_name)
 
-        # get module name in addons paths
+    def exec_module(self, new_mod):
+        name = new_mod.__spec__.name
+        odoo_name, openerp_name = self._canonical_names(name)
         _1, _2, addon_name = name.split('.')
-        # load module
-        f, path, (_suffix, _mode, type_) = imp.find_module(addon_name, ad_paths)
-        if f: f.close()
 
-        # TODO: fetch existing module from sys.modules if reloads permitted
-        # create empty odoo.addons.* module, set name
-        new_mod = types.ModuleType(odoo_name)
-        new_mod.__loader__ = self
+        spec = PathFinder.find_spec(addon_name, ad_paths)
+        if spec is None or spec.submodule_search_locations is None:
+            raise ImportError("No package found for addon %r" % addon_name)
 
-        # module top-level can only be a package
-        assert type_ == imp.PKG_DIRECTORY, "Odoo addon top-level must be a package"
-        modfile = opj(path, '__init__.py')
+        path = next(iter(spec.submodule_search_locations))
+        modfile = spec.origin
         new_mod.__file__ = modfile
         new_mod.__path__ = [path]
         new_mod.__package__ = odoo_name
 
-        # both base and alias should be in sys.modules to handle recursive and
-        # corecursive situations
         sys.modules[odoo_name] = sys.modules[openerp_name] = new_mod
-
-        # execute source in context of module *after* putting everything in
-        # sys.modules, so recursive import works
-        exec(open(modfile, 'rb').read(), new_mod.__dict__)
-
-        # people import openerp.addons and expect openerp.addons.<module> to work
+        exec(compile(open(modfile, 'rb').read(), modfile, 'exec'), new_mod.__dict__)
         setattr(odoo.addons, addon_name, new_mod)
 
+    def load_module(self, name):
+        assert name not in sys.modules
+        spec = self.find_spec(name)
+        new_mod = self.create_module(spec)
+        new_mod.__spec__ = spec
+        new_mod.__loader__ = self
+        sys.modules[name] = new_mod
+        try:
+            self.exec_module(new_mod)
+        except Exception:
+            sys.modules.pop(name, None)
+            raise
         return sys.modules[name]
 # need to register loader with setuptools as Jinja relies on it when using
 # PackageLoader
@@ -98,28 +107,30 @@ class OdooHook(object):
     """ Makes odoo package also available as openerp """
 
     def find_module(self, name, path=None):
-        # openerp.addons.<identifier> should already be matched by AddonsHook,
-        # only framework and subdirectories of modules should match
         if re.match(r'^openerp\b', name):
             return self
+
+    def find_spec(self, name, path=None, target=None):
+        if re.match(r'^openerp\b', name):
+            canonical = re.sub(r'^openerp(.*)', r'odoo\g<1>', name)
+            canonical_spec = importlib.util.find_spec(canonical)
+            is_package = canonical_spec.submodule_search_locations is not None
+            return importlib.util.spec_from_loader(name, self, is_package=is_package)
+
+    def create_module(self, spec):
+        canonical = re.sub(r'^openerp(.*)', r'odoo\g<1>', spec.name)
+        return importlib.import_module(canonical)
+
+    def exec_module(self, module):
+        return
 
     def load_module(self, name):
         assert name not in sys.modules
 
         canonical = re.sub(r'^openerp(.*)', r'odoo\g<1>', name)
-
-        if canonical in sys.modules:
-            mod = sys.modules[canonical]
-        else:
-            # probable failure: canonical execution calling old naming -> corecursion
-            mod = importlib.import_module(canonical)
-
-        # just set the original module at the new location. Don't proxy,
-        # it breaks *-import (unless you can find how `from a import *` lists
-        # what's supposed to be imported by `*`, and manage to override it)
+        mod = importlib.import_module(canonical)
         sys.modules[name] = mod
-
-        return sys.modules[name]
+        return mod
 
 def initialize_sys_path():
     """

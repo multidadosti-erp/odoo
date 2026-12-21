@@ -326,6 +326,18 @@ class QWeb(object):
             self._profiling(astmod, _options)
 
         ast.fix_missing_locations(astmod)
+        for node in ast.walk(astmod):
+            if not hasattr(node, 'lineno'):
+                continue
+            end_lineno = getattr(node, 'end_lineno', None)
+            if end_lineno is None or end_lineno < node.lineno:
+                node.end_lineno = node.lineno
+                end_lineno = node.lineno
+            if end_lineno == node.lineno:
+                col_offset = getattr(node, 'col_offset', 0)
+                end_col_offset = getattr(node, 'end_col_offset', None)
+                if end_col_offset is None or end_col_offset < col_offset:
+                    node.end_col_offset = col_offset
 
         # compile ast
 
