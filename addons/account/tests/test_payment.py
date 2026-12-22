@@ -297,7 +297,7 @@ class TestPayment(AccountingTestCase):
         payment_ids = self.payment_model.search([('invoice_ids', 'in', ids)], order="id desc")
 
         self.assertEqual(len(payment_ids), 2)
-        self.assertAlmostEquals(register_payments.amount, 550)
+        self.assertAlmostEqual(register_payments.amount, 550)
 
         inv_1_pay = payment_ids.filtered(lambda p: p.state == 'posted' and p.invoice_ids and p.invoice_ids == inv_1 + inv_2)
         inv_2_pay = payment_ids.filtered(lambda p: p.state == 'posted' and p.invoice_ids and p.invoice_ids == inv_3)
@@ -816,5 +816,5 @@ class TestPayment(AccountingTestCase):
         self.assertEqual(pay_receivable.balance, -500)
 
         (inv1_receivable + pay_receivable).reconcile()
-        self.assertEquals(inv1.residual, 500)
-        self.assertEquals(inv1.residual_company_signed, 1500)
+        self.assertEqual(inv1.residual, 500)
+        self.assertEqual(inv1.residual_company_signed, 1500)

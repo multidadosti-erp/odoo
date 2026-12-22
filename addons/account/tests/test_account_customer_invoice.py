@@ -71,16 +71,16 @@ class TestAccountCustomerInvoice(AccountTestUsers):
         total_before_confirm = self.partner3.total_invoiced
 
         # I check that Initially customer invoice is in the "Draft" state
-        self.assertEquals(self.account_invoice_customer0.state, 'draft')
+        self.assertEqual(self.account_invoice_customer0.state, 'draft')
 
         # I check that there is no move attached to the invoice
-        self.assertEquals(len(self.account_invoice_customer0.move_id), 0)
+        self.assertEqual(len(self.account_invoice_customer0.move_id), 0)
 
         # I validate invoice by creating on
         self.account_invoice_customer0.action_invoice_open()
 
         # I check that the invoice state is "Open"
-        self.assertEquals(self.account_invoice_customer0.state, 'open')
+        self.assertEqual(self.account_invoice_customer0.state, 'open')
 
         # I check that now there is a move attached to the invoice
         assert self.account_invoice_customer0.move_id, "Move not created for open invoice"
@@ -93,7 +93,7 @@ class TestAccountCustomerInvoice(AccountTestUsers):
 
         self.partner3.invalidate_cache(ids=self.partner3.ids)
         total_after_confirm = self.partner3.total_invoiced
-        self.assertEquals(total_after_confirm - total_before_confirm, self.account_invoice_customer0.amount_untaxed_signed)
+        self.assertEqual(total_after_confirm - total_before_confirm, self.account_invoice_customer0.amount_untaxed_signed)
 
         # I created a credit note Using Add Credit Note Button
         invoice_refund_obj = self.env['account.invoice.refund']
@@ -166,7 +166,7 @@ class TestAccountCustomerInvoice(AccountTestUsers):
             invoice_line_ids=invoice_line_data
         ))
 
-        self.assertEquals(invoice.amount_untaxed, sum([x.base for x in invoice.tax_line_ids]))
+        self.assertEqual(invoice.amount_untaxed, sum([x.base for x in invoice.tax_line_ids]))
 
 
     def test_customer_invoice_tax_include_base_amount(self):
@@ -222,7 +222,7 @@ class TestAccountCustomerInvoice(AccountTestUsers):
 
         tax_applied = invoice_rec.move_id.line_ids.filtered(lambda l: l.name == 'Tax REC').tax_ids
 
-        self.assertEquals(tax_applied.name, 'Tax 0.0')
+        self.assertEqual(tax_applied.name, 'Tax 0.0')
 
 
     def test_customer_invoice_tax_refund(self):
@@ -338,30 +338,30 @@ class TestAccountCustomerInvoice(AccountTestUsers):
         # Check Draft
         dashboard_data = journal.get_journal_dashboard_datas()
 
-        self.assertEquals(dashboard_data['number_draft'], 2)
+        self.assertEqual(dashboard_data['number_draft'], 2)
         self.assertIn('68.42', dashboard_data['sum_draft'])
 
-        self.assertEquals(dashboard_data['number_waiting'], 0)
+        self.assertEqual(dashboard_data['number_waiting'], 0)
         self.assertIn('0.00', dashboard_data['sum_waiting'])
 
         # Check Both
         invoice.action_invoice_open()
 
         dashboard_data = journal.get_journal_dashboard_datas()
-        self.assertEquals(dashboard_data['number_draft'], 1)
+        self.assertEqual(dashboard_data['number_draft'], 1)
         self.assertIn('-13.30', dashboard_data['sum_draft'])
 
-        self.assertEquals(dashboard_data['number_waiting'], 1)
+        self.assertEqual(dashboard_data['number_waiting'], 1)
         self.assertIn('81.72', dashboard_data['sum_waiting'])
 
         # Check waiting payment
         refund.action_invoice_open()
 
         dashboard_data = journal.get_journal_dashboard_datas()
-        self.assertEquals(dashboard_data['number_draft'], 0)
+        self.assertEqual(dashboard_data['number_draft'], 0)
         self.assertIn('0.00', dashboard_data['sum_draft'])
 
-        self.assertEquals(dashboard_data['number_waiting'], 2)
+        self.assertEqual(dashboard_data['number_waiting'], 2)
         self.assertIn('68.42', dashboard_data['sum_waiting'])
 
         # Check partial
@@ -385,13 +385,13 @@ class TestAccountCustomerInvoice(AccountTestUsers):
         refund.register_payment(payment_move_line)
 
         dashboard_data = journal.get_journal_dashboard_datas()
-        self.assertEquals(dashboard_data['number_draft'], 0)
+        self.assertEqual(dashboard_data['number_draft'], 0)
         self.assertIn('0.00', dashboard_data['sum_draft'])
 
-        self.assertEquals(dashboard_data['number_waiting'], 2)
+        self.assertEqual(dashboard_data['number_waiting'], 2)
         self.assertIn('78.42', dashboard_data['sum_waiting'])
 
         with patch('odoo.fields.Date.today', patched_today):
             dashboard_data = journal.get_journal_dashboard_datas()
-            self.assertEquals(dashboard_data['number_late'], 2)
+            self.assertEqual(dashboard_data['number_late'], 2)
             self.assertIn('78.42', dashboard_data['sum_late'])

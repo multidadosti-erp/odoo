@@ -63,7 +63,7 @@ class TestOnchangeProductId(TransactionCase):
         sale_order = order_form.save()
 
         # Check the unit price of SO line
-        self.assertEquals(100, sale_order.order_line[0].price_unit, "The included tax must be subtracted to the price")
+        self.assertEqual(100, sale_order.order_line[0].price_unit, "The included tax must be subtracted to the price")
 
     def test_partner_onchange_preserves_context_team(self):
         """Keep the context team when the partner has another sales team."""
@@ -127,7 +127,7 @@ class TestOnchangeProductId(TransactionCase):
         so = order_form.save()
         # Check the unit price and subtotal of SO line
         self.assertEqual(so.order_line[0].price_unit, 80, "First date pricelist rule not applied")
-        self.assertEquals(so.order_line[0].price_subtotal, so.order_line[0].price_unit * so.order_line[0].product_uom_qty, 'Total of SO line should be a multiplication of unit price and ordered quantity')
+        self.assertEqual(so.order_line[0].price_subtotal, so.order_line[0].price_unit * so.order_line[0].product_uom_qty, 'Total of SO line should be a multiplication of unit price and ordered quantity')
 
         # Change order date of the SO and check the unit price and subtotal of SO line
         # with Form(so) as order:

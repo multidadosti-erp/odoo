@@ -50,7 +50,7 @@ class TestAccountVoucher(common.TransactionCase):
         account_voucher_customer = c.save()
 
         # Check Customer Voucher status.
-        self.assertEquals(account_voucher_customer.state, 'draft', 'Initially customer voucher should be in the "Draft" state')
+        self.assertEqual(account_voucher_customer.state, 'draft', 'Initially customer voucher should be in the "Draft" state')
 
         # Validate Customer voucher
         account_voucher_customer.proforma_voucher()
@@ -60,13 +60,13 @@ class TestAccountVoucher(common.TransactionCase):
         customer_voucher_move = account_voucher_customer.move_id
 
         # Check state of Account move line.
-        self.assertEquals(customer_voucher_move.state, 'posted', 'Account move state is incorrect.')
+        self.assertEqual(customer_voucher_move.state, 'posted', 'Account move state is incorrect.')
         # Check partner of Account move line.
-        self.assertEquals(customer_voucher_move.partner_id, partner_id, 'Partner is incorrect on account move.')
+        self.assertEqual(customer_voucher_move.partner_id, partner_id, 'Partner is incorrect on account move.')
         # Check journal in Account move line.
-        self.assertEquals(customer_voucher_move.journal_id, sales_journal_id, 'Journal is incorrect on account move.')
+        self.assertEqual(customer_voucher_move.journal_id, sales_journal_id, 'Journal is incorrect on account move.')
         # Check amount in Account move line.
-        self.assertEquals(customer_voucher_move.amount, 1000.0, 'Amount is incorrect in account move.')
+        self.assertEqual(customer_voucher_move.amount, 1000.0, 'Amount is incorrect in account move.')
 
         # Create Vendor Voucher
         v = Form(Voucher.with_context(default_voucher_type="purchase", voucher_type="purchase"))
@@ -79,7 +79,7 @@ class TestAccountVoucher(common.TransactionCase):
         account_voucher_vendor = v.save()
 
         # Check Vendor Voucher status.
-        self.assertEquals(account_voucher_vendor.state, 'draft', 'Initially vendor voucher should be in the "Draft" state')
+        self.assertEqual(account_voucher_vendor.state, 'draft', 'Initially vendor voucher should be in the "Draft" state')
 
         # Validate Vendor voucher
         account_voucher_vendor.proforma_voucher()
@@ -89,13 +89,13 @@ class TestAccountVoucher(common.TransactionCase):
         vendor_voucher_move = account_voucher_vendor.move_id
 
         # Check state of Account move line.
-        self.assertEquals(vendor_voucher_move.state, 'posted', 'Account move state is incorrect.')
+        self.assertEqual(vendor_voucher_move.state, 'posted', 'Account move state is incorrect.')
         # Check partner of Account move line.
-        self.assertEquals(vendor_voucher_move.partner_id, partner_id, 'Partner is incorrect on account move.')
+        self.assertEqual(vendor_voucher_move.partner_id, partner_id, 'Partner is incorrect on account move.')
         # Check journal in Account move line.
-        self.assertEquals(vendor_voucher_move.journal_id, cash_journal_id, 'Journal is incorrect on account move.')
+        self.assertEqual(vendor_voucher_move.journal_id, cash_journal_id, 'Journal is incorrect on account move.')
         # Check amount in Account move line.
-        self.assertEquals(vendor_voucher_move.amount, 1000.0, 'Amount is incorrect in acccount move.')
+        self.assertEqual(vendor_voucher_move.amount, 1000.0, 'Amount is incorrect in acccount move.')
 
     def test_different_account_than_default(self):
         self._load('account', 'test', 'account_minimal_test.xml')
@@ -141,9 +141,9 @@ class TestAccountVoucher(common.TransactionCase):
 
         line_rcv = voucher.move_id.line_ids.filtered(lambda l: l.account_id.internal_type == 'receivable')
 
-        self.assertEquals(line_rcv.account_id, receivable_other)
+        self.assertEqual(line_rcv.account_id, receivable_other)
         self.assertTrue(line_rcv.full_reconcile_id.exists())
 
-        self.assertEquals(len(line_rcv.full_reconcile_id.reconciled_line_ids), 2)
+        self.assertEqual(len(line_rcv.full_reconcile_id.reconciled_line_ids), 2)
         reconciled_line = line_rcv.full_reconcile_id.reconciled_line_ids - line_rcv
-        self.assertEquals(reconciled_line.account_id, receivable_other)
+        self.assertEqual(reconciled_line.account_id, receivable_other)
