@@ -108,7 +108,7 @@ class Inventory(models.Model):
     @api.model
     def _selection_filter(self):
         """ Get the list of filter allowed according to the options checked
-        in 'Settings\Warehouse'. """
+        in 'Settings\\Warehouse'. """
         res_filter = [
             ('none', _('All products')),
             ('category', _('One product category')),
