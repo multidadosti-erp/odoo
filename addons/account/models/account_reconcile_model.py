@@ -388,7 +388,7 @@ class AccountReconcileModel(models.Model):
         for rule in self:
             # N.B: 'communication_flag' is there to distinguish invoice matching through the number/reference
             # (higher priority) from invoice matching using the partner (lower priority).
-            query = '''
+            query = r'''
             SELECT
                 %s                                  AS sequence,
                 %s                                  AS model_id,
@@ -547,7 +547,7 @@ class AccountReconcileModel(models.Model):
     @api.multi
     def _check_rule_propositions(self, statement_line, candidates):
         ''' Check restrictions that can't be handled for each move.line separately.
-        /!\ Only used by models having a type equals to 'invoice_matching'.
+        /!\\ Only used by models having a type equals to 'invoice_matching'.
         :param statement_line:  An account.bank.statement.line record.
         :param candidates:      Fetched account.move.lines from query (dict).
         :return:                True if the reconciliation propositions are accepted. False otherwise.
