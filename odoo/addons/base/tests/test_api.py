@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
-from odoo import models
+from odoo import models, SUPERUSER_ID
+from odoo import http
+from werkzeug.test import EnvironBuilder
+from werkzeug.wrappers import Request
 from odoo.tools import mute_logger, pycompat
 from odoo.tests import common
 from odoo.exceptions import AccessError
@@ -203,6 +206,85 @@ class TestAPI(common.TransactionCase):
         # demo user can no longer access partner data
         with self.assertRaises(AccessError):
             demo_partners[0].company_id.name
+
+    def test_51_environment_su_and_companies(self):
+        """Valida su e empresas permitidas em ambientes derivados."""
+        company_allowed = self.env['res.company'].create({
+            'name': 'API Allowed Company',
+        })
+        company_forbidden = self.env['res.company'].create({
+            'name': 'API Forbidden Company',
+        })
+        user = self.env['res.users'].create({
+            'name': 'API Company User',
+            'login': 'api-company-user',
+            'company_id': company_allowed.id,
+            'company_ids': [(6, 0, company_allowed.ids)],
+            'groups_id': [(6, 0, [
+                self.env.ref('base.group_user').id,
+            ])],
+        })
+
+        user_env = self.env(user=user)
+        User = user_env['res.users']
+        self.assertFalse(user_env.su)
+        self.assertFalse(User.with_context(test_marker=True).env.su)
+        self.assertEqual(user_env.company, company_allowed)
+
+        allowed_env = User.with_context(
+            allowed_company_ids=company_allowed.ids,
+        ).env
+        self.assertEqual(allowed_env.company, company_allowed)
+        self.assertEqual(allowed_env.companies, company_allowed)
+
+        forbidden_env = User.with_context(
+            allowed_company_ids=company_forbidden.ids,
+        ).env
+        with self.assertRaises(AccessError):
+            forbidden_env.company
+        with self.assertRaises(AccessError):
+            forbidden_env.companies
+
+        sudo_recordset = user_env['res.users'].sudo()
+        self.assertTrue(sudo_recordset.env.su)
+        regular_sudo_recordset = self.env['res.users'].sudo(user.id)
+        self.assertFalse(regular_sudo_recordset.env.su)
+        superuser_env = user_env(user=SUPERUSER_ID)
+        self.assertTrue(superuser_env.su)
+        self.assertEqual(
+            superuser_env['res.users'].with_context(
+                allowed_company_ids=company_forbidden.ids,
+            ).env.company,
+            company_forbidden,
+        )
+
+    def test_52_mcp_request_routing(self):
+        """MCP usa HTTP bruto sem alterar rotas JSON-RPC comuns."""
+        session = http.root.session_store.new()
+        self.addCleanup(http.root.session_store.delete, session)
+
+        for path in ('/mcp', '/mcp/'):
+            environ = EnvironBuilder(
+                path=path,
+                method='POST',
+                data='{}',
+                content_type='application/json',
+            ).get_environ()
+            request = Request(environ)
+            request.session = session
+            selected = http.root.get_request(request)
+            self.assertIsInstance(selected, http.HttpRequest)
+
+        environ = EnvironBuilder(
+            path='/web/dataset/call_kw',
+            method='POST',
+            data='{}',
+            content_type='application/json',
+        ).get_environ()
+        request = Request(environ)
+        request.session = session
+        selected = http.root.get_request(request)
+        self.assertIsInstance(selected, http.JsonRequest)
 
     @mute_logger('odoo.models')
     def test_55_draft(self):
