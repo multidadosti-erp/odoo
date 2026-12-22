@@ -81,7 +81,7 @@ class TestMenu(common.TransactionCase):
         Translation.search([
             ('name', '=', 'website.menu,name'), ('res_id', '=', template_menu.id),
         ]).module = 'website'
-        self.assertEquals(specific1.name,  'Menu in english',
+        self.assertEqual(specific1.name,  'Menu in english',
             'Translating template menu does not translate specific menu')
 
         # have different translation for specific website
@@ -90,15 +90,15 @@ class TestMenu(common.TransactionCase):
         # loading translation add missing specific translation
         Translation.load_module_terms(['website'], ['fr_FR'])
         Menu.invalidate_cache(['name'])
-        self.assertEquals(specific1.name,  'Menu in french',
+        self.assertEqual(specific1.name,  'Menu in french',
             'Load translation without overwriting keep existing translation')
-        self.assertEquals(specific2.name,  'Menu en français',
+        self.assertEqual(specific2.name,  'Menu en français',
             'Load translation add missing translation from template menu')
 
         # loading translation with overwrite sync all translations from menu template
         Translation.with_context(overwrite=True).load_module_terms(['website'], ['fr_FR'])
         Menu.invalidate_cache(['name'])
-        self.assertEquals(specific1.name,  'Menu en français',
+        self.assertEqual(specific1.name,  'Menu en français',
             'Load translation with overwriting update existing menu from template')
 
     def test_default_menu_unlink(self):

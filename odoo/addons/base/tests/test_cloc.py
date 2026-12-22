@@ -73,7 +73,7 @@ function() {
         comment
     */
     console.log(hello);
-    regex = /\/*h/;
+    regex = /\\/*h/;
     legit_code_counted = 1;
     regex2 = /.*/;
 }
