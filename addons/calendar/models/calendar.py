@@ -1409,7 +1409,7 @@ class Meeting(models.Model):
 
         def get_end_date():
             final_date = fields.Date.to_string(self.final_date)
-            end_date_new = ''.join((re.compile('\d')).findall(final_date)) + 'T235959Z' if final_date else False
+            end_date_new = ''.join((re.compile(r'\d')).findall(final_date)) + 'T235959Z' if final_date else False
             return (self.end_type == 'count' and (';COUNT=' + str(max(1, self.count))) or '') +\
                 ((end_date_new and self.end_type == 'end_date' and (';UNTIL=' + end_date_new)) or '')
 
