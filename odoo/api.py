@@ -815,6 +815,7 @@ class Environment(Mapping):
         # otherwise create environment, and add it in the set
         self = object.__new__(cls)
         self.cr, self.uid, self.context = self.args = (cr, uid, frozendict(context))
+        self.su = uid == SUPERUSER_ID
         self.registry = Registry(cr.dbname)
         self.cache = envs.cache
         self._cache_key = (cr, uid)
@@ -1272,3 +1273,4 @@ class SpecialValue(object):
 from odoo import SUPERUSER_ID
 from odoo.exceptions import UserError, AccessError, MissingError
 from odoo.modules.registry import Registry
+from odoo.tools.translate import _
