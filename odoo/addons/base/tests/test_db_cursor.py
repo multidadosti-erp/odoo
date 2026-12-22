@@ -3,7 +3,9 @@
 
 
 import odoo
+from unittest.mock import MagicMock, patch
 from odoo.sql_db import TestCursor
+from odoo.service import db as db_service
 from odoo.tests import common
 from odoo.tests.common import BaseCase
 from odoo.tools.misc import mute_logger
@@ -29,6 +31,22 @@ class TestExecute(BaseCase):
                 cr.execute("SELECT id FROM res_users WHERE id=%s", 1)
             with self.assertRaises(ValueError):
                 cr.execute("SELECT id FROM res_users WHERE id=%s", '1')
+
+
+class TestDatabaseCompatibility(BaseCase):
+    @patch('odoo.service.db.odoo.sql_db.close_db')
+    @patch('odoo.service.db.odoo.tools.table_exists', return_value=False)
+    @patch('odoo.service.db.db_connect')
+    def test_incompatible_database_does_not_close_pool(self, db_connect, table_exists, close_db):
+        cursor = MagicMock()
+        connection = MagicMock()
+        connection.cursor.return_value = cursor
+        db_connect.return_value = connection
+
+        incompatible = db_service.list_db_incompatible(['test_database'])
+
+        self.assertEqual(incompatible, ['test_database'])
+        close_db.assert_not_called()
 
 
 class TestTestCursor(common.TransactionCase):
