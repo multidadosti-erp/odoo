@@ -990,17 +990,17 @@ class TestCowViewSaving(common.TransactionCase):
         self.base_view.with_context(website_id=1).write({'active': True})
         specific_view = self.base_view._get_specific_views() - self.base_view
 
-        self.assertEquals(specific_view.with_context(lang='en_US').arch, '<div>hello</div>',
+        self.assertEqual(specific_view.with_context(lang='en_US').arch, '<div>hello</div>',
             "copy on write (COW) also copy existing translations")
 
         translation.value = 'hi'
-        self.assertEquals(specific_view.with_context(lang='en_US').arch, '<div>hello</div>',
+        self.assertEqual(specific_view.with_context(lang='en_US').arch, '<div>hello</div>',
             "updating translation of base view doesn't update specific view")
 
         Translation.with_context(overwrite=True).load_module_terms(['website'], ['en_US'])
 
         specific_view.invalidate_cache(['arch_db', 'arch'])
-        self.assertEquals(specific_view.with_context(lang='en_US').arch, '<div>hi</div>',
+        self.assertEqual(specific_view.with_context(lang='en_US').arch, '<div>hi</div>',
             "loading module translation copy translation from base to specific view")
 
     def test_specific_view_module_update_inherit_change(self):

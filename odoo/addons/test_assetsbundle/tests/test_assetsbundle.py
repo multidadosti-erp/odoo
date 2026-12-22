@@ -56,15 +56,15 @@ class TestJavascriptAssetsBundle(FileTouchable):
         self.bundle = self._get_asset(self.jsbundle_xmlid, env=self.env)
 
         # there shouldn't be any attachment associated to this bundle
-        self.assertEquals(len(self._any_ira_for_bundle('js')), 0)
-        self.assertEquals(len(self.bundle.get_attachments('js')), 0)
+        self.assertEqual(len(self._any_ira_for_bundle('js')), 0)
+        self.assertEqual(len(self.bundle.get_attachments('js')), 0)
 
         # trigger the first generation and, thus, the first save in database
         self.bundle.js()
 
         # there should be one attachment associated to this bundle
-        self.assertEquals(len(self._any_ira_for_bundle('js')), 1)
-        self.assertEquals(len(self.bundle.get_attachments('js')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('js')), 1)
+        self.assertEqual(len(self.bundle.get_attachments('js')), 1)
 
     def test_02_access(self):
         """ Checks that the bundle's cache is working, i.e. that the bundle creates only one
@@ -73,7 +73,7 @@ class TestJavascriptAssetsBundle(FileTouchable):
         bundle0 = self._get_asset(self.jsbundle_xmlid)
         bundle0.js()
 
-        self.assertEquals(len(self._any_ira_for_bundle('js')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('js')), 1)
 
         version0 = bundle0.version
         ira0 = self._any_ira_for_bundle('js')
@@ -82,14 +82,14 @@ class TestJavascriptAssetsBundle(FileTouchable):
         bundle1 = self._get_asset(self.jsbundle_xmlid)
         bundle1.js()
 
-        self.assertEquals(len(self._any_ira_for_bundle('js')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('js')), 1)
 
         version1 = bundle1.version
         ira1 = self._any_ira_for_bundle('js')
         date1 = ira1.create_date
 
-        self.assertEquals(version0, version1)
-        self.assertEquals(date0, date1)
+        self.assertEqual(version0, version1)
+        self.assertEqual(date0, date1)
 
     def test_03_date_invalidation(self):
         """ Checks that a bundle is invalidated when one of its assets' modification date is changed.
@@ -106,11 +106,11 @@ class TestJavascriptAssetsBundle(FileTouchable):
             bundle1.js()
             last_modified1 = bundle1.last_modified
             version1 = bundle1.version
-            self.assertNotEquals(last_modified0, last_modified1)
-            self.assertNotEquals(version0, version1)
+            self.assertNotEqual(last_modified0, last_modified1)
+            self.assertNotEqual(version0, version1)
 
             # check if the previous attachment is correctly cleaned
-            self.assertEquals(len(self._any_ira_for_bundle('js')), 1)
+            self.assertEqual(len(self._any_ira_for_bundle('js')), 1)
 
     def test_04_content_invalidation(self):
         """ Checks that a bundle is invalidated when its content is modified by adding a file to
@@ -121,7 +121,7 @@ class TestJavascriptAssetsBundle(FileTouchable):
         files0 = bundle0.files
         version0 = bundle0.version
 
-        self.assertEquals(len(self._any_ira_for_bundle('js')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('js')), 1)
 
         view_arch = """
         <data>
@@ -143,11 +143,11 @@ class TestJavascriptAssetsBundle(FileTouchable):
         files1 = bundle1.files
         version1 = bundle1.version
 
-        self.assertNotEquals(files0, files1)
-        self.assertNotEquals(version0, version1)
+        self.assertNotEqual(files0, files1)
+        self.assertNotEqual(version0, version1)
 
         # check if the previous attachment are correctly cleaned
-        self.assertEquals(len(self._any_ira_for_bundle('js')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('js')), 1)
 
     def test_05_debug(self):
         """ Checks that a bundle rendered in debug mode outputs non-minified assets.
@@ -158,7 +158,7 @@ class TestJavascriptAssetsBundle(FileTouchable):
         self.assertIn('/test_assetsbundle/static/src/js/test_jsfile1.js', content)
 
         # there shouldn't be any assets created in debug mode
-        self.assertEquals(len(self._any_ira_for_bundle('js')), 0)
+        self.assertEqual(len(self._any_ira_for_bundle('js')), 0)
 
     def test_06_paginated_css_generation1(self):
         """ Checks that a bundle creates enough ir.attachment records when its `css` method is called
@@ -168,22 +168,22 @@ class TestJavascriptAssetsBundle(FileTouchable):
         # self.cssbundle_xlmid contains 3 rules
         self.bundle = self._get_asset(self.cssbundle_xmlid, env=self.env(context={'max_css_rules': 1}))
         self.bundle.css()
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 3)
-        self.assertEquals(len(self.bundle.get_attachments('css')), 3)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 3)
+        self.assertEqual(len(self.bundle.get_attachments('css')), 3)
 
     def test_07_paginated_css_generation2(self):
         # self.cssbundle_xlmid contains 3 rules
         self.bundle = self._get_asset(self.cssbundle_xmlid, env=self.env(context={'max_css_rules': 2}))
         self.bundle.css()
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 2)
-        self.assertEquals(len(self.bundle.get_attachments('css')), 2)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 2)
+        self.assertEqual(len(self.bundle.get_attachments('css')), 2)
 
     def test_08_paginated_css_generation3(self):
         # self.cssbundle_xlmid contains 3 rules
         self.bundle = self._get_asset(self.cssbundle_xmlid, env=self.env(context={'max_css_rules': 3}))
         self.bundle.css()
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 1)
-        self.assertEquals(len(self.bundle.get_attachments('css')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 1)
+        self.assertEqual(len(self.bundle.get_attachments('css')), 1)
 
     def test_09_paginated_css_access(self):
         """ Checks that the bundle's cache is working, i.e. that a bundle creates only enough
@@ -192,7 +192,7 @@ class TestJavascriptAssetsBundle(FileTouchable):
         bundle0 = self._get_asset(self.cssbundle_xmlid, env=self.env(context={'max_css_rules': 1}))
         bundle0.css()
 
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 3)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 3)
 
         version0 = bundle0.version
         ira0, ira1, ira2 = self._any_ira_for_bundle('css')
@@ -203,7 +203,7 @@ class TestJavascriptAssetsBundle(FileTouchable):
         bundle1 = self._get_asset(self.cssbundle_xmlid, env=self.env(context={'max_css_rules': 1}))
         bundle1.css()
 
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 3)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 3)
 
         version1 = bundle1.version
         ira3, ira4, ira5 = self._any_ira_for_bundle('css')
@@ -211,10 +211,10 @@ class TestJavascriptAssetsBundle(FileTouchable):
         date4 = ira1.create_date
         date5 = ira1.create_date
 
-        self.assertEquals(version0, version1)
-        self.assertEquals(date0, date3)
-        self.assertEquals(date1, date4)
-        self.assertEquals(date2, date5)
+        self.assertEqual(version0, version1)
+        self.assertEqual(date0, date3)
+        self.assertEqual(date1, date4)
+        self.assertEqual(date2, date5)
 
     def test_10_paginated_css_date_invalidation(self):
         """ Checks that a bundle is invalidated when one of its assets' modification date is changed.
@@ -232,11 +232,11 @@ class TestJavascriptAssetsBundle(FileTouchable):
             last_modified1 = bundle1.last_modified
             version1 = bundle1.version
 
-            self.assertNotEquals(last_modified0, last_modified1)
-            self.assertNotEquals(version0, version1)
+            self.assertNotEqual(last_modified0, last_modified1)
+            self.assertNotEqual(version0, version1)
 
             # check if the previous attachment is correctly cleaned
-            self.assertEquals(len(self._any_ira_for_bundle('css')), 3)
+            self.assertEqual(len(self._any_ira_for_bundle('css')), 3)
 
     def test_11_paginated_css_content_invalidation(self):
         """ Checks that a bundle is invalidated when its content is modified by adding a file to
@@ -247,7 +247,7 @@ class TestJavascriptAssetsBundle(FileTouchable):
         files0 = bundle0.files
         version0 = bundle0.version
 
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 3)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 3)
 
         view_arch = """
         <data>
@@ -269,11 +269,11 @@ class TestJavascriptAssetsBundle(FileTouchable):
         files1 = bundle1.files
         version1 = bundle1.version
 
-        self.assertNotEquals(files0, files1)
-        self.assertNotEquals(version0, version1)
+        self.assertNotEqual(files0, files1)
+        self.assertNotEqual(version0, version1)
 
         # check if the previous attachment are correctly cleaned
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 4)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 4)
 
     def test_12_paginated_css_debug(self):
         """ Check that a bundle in debug mode outputs non-minified assets.
@@ -284,7 +284,7 @@ class TestJavascriptAssetsBundle(FileTouchable):
         self.assertIn('/test_assetsbundle/static/src/css/test_cssfile1.css', content)
 
         # there shouldn't be any assets created in debug mode
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 0)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 0)
 
     def test_13_paginated_css_order(self):
         # self.cssbundle_xlmid contains 3 rules
@@ -301,13 +301,13 @@ class TestJavascriptAssetsBundle(FileTouchable):
         """
         bundle0 = self._get_asset(self.cssbundle_xmlid)
         bundle0.css()
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 1)
 
         # duplicate the asset bundle
         ira0 = self._any_ira_for_bundle('css')
         ira1 = ira0.copy()
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 2)
-        self.assertEquals(ira0.store_fname, ira1.store_fname)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 2)
+        self.assertEqual(ira0.store_fname, ira1.store_fname)
 
         # the ir.attachment records should be deduplicated in the bundle's content
         content = bundle0.to_html()
@@ -322,15 +322,15 @@ class TestJavascriptAssetsBundle(FileTouchable):
         self.bundle = self._get_asset(self.cssbundle_xmlid, env=self.env(context={'lang': 'ar_SY'}))
 
         # there shouldn't be any attachment associated to this bundle
-        self.assertEquals(len(self._any_ira_for_bundle('css', lang='ar_SY')), 0)
-        self.assertEquals(len(self.bundle.get_attachments('css')), 0)
+        self.assertEqual(len(self._any_ira_for_bundle('css', lang='ar_SY')), 0)
+        self.assertEqual(len(self.bundle.get_attachments('css')), 0)
 
         # trigger the first generation and, thus, the first save in database
         self.bundle.css()
 
         # there should be one attachment associated to this bundle
-        self.assertEquals(len(self._any_ira_for_bundle('css', lang='ar_SY')), 1)
-        self.assertEquals(len(self.bundle.get_attachments('css')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('css', lang='ar_SY')), 1)
+        self.assertEqual(len(self.bundle.get_attachments('css')), 1)
 
     def test_16_ltr_and_rtl_css_access(self):
         """ Checks that the bundle's cache is working, i.e. that the bundle creates only one
@@ -341,7 +341,7 @@ class TestJavascriptAssetsBundle(FileTouchable):
         ltr_bundle0 = self._get_asset(self.cssbundle_xmlid)
         ltr_bundle0.css()
 
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 1)
 
         ltr_version0 = ltr_bundle0.version
         ltr_ira0 = self._any_ira_for_bundle('css')
@@ -350,20 +350,20 @@ class TestJavascriptAssetsBundle(FileTouchable):
         ltr_bundle1 = self._get_asset(self.cssbundle_xmlid)
         ltr_bundle1.css()
 
-        self.assertEquals(len(self._any_ira_for_bundle('css')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('css')), 1)
 
         ltr_version1 = ltr_bundle1.version
         ltr_ira1 = self._any_ira_for_bundle('css')
         ltr_date1 = ltr_ira1.create_date
 
-        self.assertEquals(ltr_version0, ltr_version1)
-        self.assertEquals(ltr_date0, ltr_date1)
+        self.assertEqual(ltr_version0, ltr_version1)
+        self.assertEqual(ltr_date0, ltr_date1)
 
         # Assets access for ar_SY language
         rtl_bundle0 = self._get_asset(self.cssbundle_xmlid, env=self.env(context={'lang': 'ar_SY'}))
         rtl_bundle0.css()
 
-        self.assertEquals(len(self._any_ira_for_bundle('css', lang='ar_SY')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('css', lang='ar_SY')), 1)
 
         rtl_version0 = rtl_bundle0.version
         rtl_ira0 = self._any_ira_for_bundle('css', lang='ar_SY')
@@ -372,23 +372,23 @@ class TestJavascriptAssetsBundle(FileTouchable):
         rtl_bundle1 = self._get_asset(self.cssbundle_xmlid, env=self.env(context={'lang': 'ar_SY'}))
         rtl_bundle1.css()
 
-        self.assertEquals(len(self._any_ira_for_bundle('css', lang='ar_SY')), 1)
+        self.assertEqual(len(self._any_ira_for_bundle('css', lang='ar_SY')), 1)
 
         rtl_version1 = rtl_bundle1.version
         rtl_ira1 = self._any_ira_for_bundle('css', lang='ar_SY')
         rtl_date1 = rtl_ira1.create_date
 
-        self.assertEquals(rtl_version0, rtl_version1)
-        self.assertEquals(rtl_date0, rtl_date1)
+        self.assertEqual(rtl_version0, rtl_version1)
+        self.assertEqual(rtl_date0, rtl_date1)
 
         # Checks rtl and ltr bundles are different
-        self.assertNotEquals(ltr_ira1.id, rtl_ira1.id)
+        self.assertNotEqual(ltr_ira1.id, rtl_ira1.id)
 
         # Check two bundles are available, one for ltr and one for rtl
         css_bundles = self.env['ir.attachment'].search([
             ('url', '=like', '/web/content/%-%/{0}%.{1}'.format(self.cssbundle_xmlid, 'css'))
         ])
-        self.assertEquals(len(css_bundles), 2)
+        self.assertEqual(len(css_bundles), 2)
 
     def test_17_css_bundle_date_invalidation(self):
         """ Checks that both css bundles are invalidated when one of its assets' modification date is changed
@@ -415,8 +415,8 @@ class TestJavascriptAssetsBundle(FileTouchable):
             ltr_last_modified1 = ltr_bundle1.last_modified
             ltr_version1 = ltr_bundle1.version
             ltr_ira1 = self._any_ira_for_bundle('css')
-            self.assertNotEquals(ltr_last_modified0, ltr_last_modified1)
-            self.assertNotEquals(ltr_version0, ltr_version1)
+            self.assertNotEqual(ltr_last_modified0, ltr_last_modified1)
+            self.assertNotEqual(ltr_version0, ltr_version1)
 
             rtl_bundle1 = self._get_asset(self.cssbundle_xmlid, env=self.env(context={'lang': 'ar_SY'}))
 
@@ -424,17 +424,17 @@ class TestJavascriptAssetsBundle(FileTouchable):
             rtl_last_modified1 = rtl_bundle1.last_modified
             rtl_version1 = rtl_bundle1.version
             rtl_ira1 = self._any_ira_for_bundle('css', lang='ar_SY')
-            self.assertNotEquals(rtl_last_modified0, rtl_last_modified1)
-            self.assertNotEquals(rtl_version0, rtl_version1)
+            self.assertNotEqual(rtl_last_modified0, rtl_last_modified1)
+            self.assertNotEqual(rtl_version0, rtl_version1)
 
             # Checks rtl and ltr bundles are different
-            self.assertNotEquals(ltr_ira1.id, rtl_ira1.id)
+            self.assertNotEqual(ltr_ira1.id, rtl_ira1.id)
 
             # check if the previous attachment is correctly cleaned
             css_bundles = self.env['ir.attachment'].search([
                 ('url', '=like', '/web/content/%-%/{0}%.{1}'.format(self.cssbundle_xmlid, 'css'))
             ])
-            self.assertEquals(len(css_bundles), 2)
+            self.assertEqual(len(css_bundles), 2)
 
     def test_18_css_bundle_content_invalidation(self):
         """ Checks that a bundle is invalidated when its content is modified by adding a file to
@@ -454,7 +454,7 @@ class TestJavascriptAssetsBundle(FileTouchable):
         css_bundles = self.env['ir.attachment'].search([
             ('url', '=like', '/web/content/%-%/{0}%.{1}'.format(self.cssbundle_xmlid, 'css'))
         ])
-        self.assertEquals(len(css_bundles), 2)
+        self.assertEqual(len(css_bundles), 2)
 
         view_arch = """
         <data>
@@ -477,8 +477,8 @@ class TestJavascriptAssetsBundle(FileTouchable):
         ltr_version1 = ltr_bundle1.version
         ltr_ira1 = self._any_ira_for_bundle('css')
 
-        self.assertNotEquals(ltr_files0, ltr_files1)
-        self.assertNotEquals(ltr_version0, ltr_version1)
+        self.assertNotEqual(ltr_files0, ltr_files1)
+        self.assertNotEqual(ltr_version0, ltr_version1)
 
         rtl_bundle1 = self._get_asset(self.cssbundle_xmlid, env=self.env(context={'check_view_ids': view.ids, 'lang': 'ar_SY'}))
         rtl_bundle1.css()
@@ -486,17 +486,17 @@ class TestJavascriptAssetsBundle(FileTouchable):
         rtl_version1 = rtl_bundle1.version
         rtl_ira1 = self._any_ira_for_bundle('css', lang='ar_SY')
 
-        self.assertNotEquals(rtl_files0, rtl_files1)
-        self.assertNotEquals(rtl_version0, rtl_version1)
+        self.assertNotEqual(rtl_files0, rtl_files1)
+        self.assertNotEqual(rtl_version0, rtl_version1)
 
         # Checks rtl and ltr bundles are different
-        self.assertNotEquals(ltr_ira1.id, rtl_ira1.id)
+        self.assertNotEqual(ltr_ira1.id, rtl_ira1.id)
 
         # check if the previous attachment are correctly cleaned
         css_bundles = self.env['ir.attachment'].search([
             ('url', '=like', '/web/content/%-%/{0}%.{1}'.format(self.cssbundle_xmlid, 'css'))
         ])
-        self.assertEquals(len(css_bundles), 2)
+        self.assertEqual(len(css_bundles), 2)
 
     def test_19_css_in_debug_assets(self):
         """ Checks that a bundle rendered in debug mode(assets) with right to left language direction stores css files in assets bundle.
@@ -511,12 +511,12 @@ class TestJavascriptAssetsBundle(FileTouchable):
         css_bundle = self.env['ir.attachment'].search([
             ('url', '=', '/test_assetsbundle/static/src/css/test_cssfile1/rtl/{0}.css'.format(self.cssbundle_xmlid))
         ])
-        self.assertEquals(len(css_bundle), 1)
+        self.assertEqual(len(css_bundle), 1)
 
     def test_20_exteral_lib_assets(self):
         html = self.env['ir.ui.view'].render_template('test_assetsbundle.template2')
         attachments = self.env['ir.attachment'].search([('url', '=like', '/web/content/%-%/test_assetsbundle.bundle4.%')])
-        self.assertEquals(len(attachments), 2)
+        self.assertEqual(len(attachments), 2)
         self.assertEqual(html.strip(), ("""<!DOCTYPE html>
 <html>
     <head>
@@ -535,7 +535,7 @@ class TestJavascriptAssetsBundle(FileTouchable):
     def test_21_exteral_lib_assets_debug_mode(self):
         html = self.env['ir.ui.view'].render_template('test_assetsbundle.template2', {"debug": "assets"})
         attachments = self.env['ir.attachment'].search([('url', '=like', '/web/content/%-%/test_assetsbundle.bundle4.%')])
-        self.assertEquals(len(attachments), 0)
+        self.assertEqual(len(attachments), 0)
         self.assertEqual(html.strip(), ("""<!DOCTYPE html>
 <html>
     <head>
@@ -621,8 +621,8 @@ class TestAssetsBundleWithIRAMock(FileTouchable):
     def _bundle(self, asset, should_create, should_unlink):
         self.counter.clear()
         asset.to_html(debug='assets')
-        self.assertEquals(self.counter['create'], int(should_create))
-        self.assertEquals(self.counter['unlink'], int(should_unlink))
+        self.assertEqual(self.counter['create'], int(should_create))
+        self.assertEqual(self.counter['unlink'], int(should_unlink))
 
     def test_01_debug_mode_assets(self):
         """ Checks that the ir.attachments records created for compiled assets in debug mode
