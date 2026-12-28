@@ -1401,7 +1401,7 @@ class Root(object):
         # deduce type of request
         # O MCP precisa controlar diretamente status e corpo HTTP.
         # Mantém a rota dedicada fora do envelope JSON-RPC padrão do Odoo.
-        if httprequest.path.rstrip('/') == '/mcp':
+        if httprequest.path.rstrip('/') in ('/mcp', '/api/mcp'):
             return HttpRequest(httprequest)
         if httprequest.args.get('jsonp'):
             return JsonRequest(httprequest)
