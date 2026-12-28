@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from odoo.tests.common import BaseCase
 from odoo.tests.common import SavepointCase
-from odoo.tools import html_sanitize, append_content_to_html, plaintext2html, email_split, misc, decode_smtp_header
+from odoo.tools import config,html_sanitize, append_content_to_html, plaintext2html, email_split, misc, decode_smtp_header
 from odoo.tools.mail import (
     _Cleaner, _normalize_html_comments, _remove_html_encoding_declarations,
     _remove_meta_charset_declarations,
