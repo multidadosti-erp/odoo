@@ -1558,8 +1558,8 @@ def db_monodb(httprequest=None):
     if db_session in dbs:
         return db_session
 
-    # Seleciona automaticamente apenas quando ha banco configurado.
-    if odoo.tools.config['db_name'] and len(dbs) == 1:
+    # if there is only one possible db, we take that one
+    if len(dbs) == 1:
         return dbs[0]
     return None
 
