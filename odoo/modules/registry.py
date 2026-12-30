@@ -25,6 +25,10 @@ from odoo.tools import (assertion_report, config, existing_tables,
                         lazy_classproperty, lazy_property, table_exists,
                         topological_sort, OrderedSet)
 from odoo.tools.lru import LRU
+from odoo.tools.startup_profile import (
+    profile_aggregate, profile_aggregate_measure, profile_model_phase,
+    profile_phase, profiled,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -71,6 +75,7 @@ class Registry(Mapping):
                 threading.current_thread().dbname = db_name
 
     @classmethod
+    @profiled('registry.new', db_arg=1)
     def new(cls, db_name, force_demo=False, status=None, update_module=False):
         """ Create and return a new registry for the given database name. """
         with cls._lock:
@@ -257,52 +262,75 @@ class Registry(Mapping):
 
         return self.descendants(model_names, '_inherit', '_inherits')
 
+    @profiled('registry.setup_models', db_arg=1)
     def setup_models(self, cr):
         """ Complete the setup of models.
             This must be called after loading modules and before using the ORM.
         """
-        env = odoo.api.Environment(cr, SUPERUSER_ID, {})
+        with profile_aggregate(cr, 'registry.setup_models'):
+            env = odoo.api.Environment(cr, SUPERUSER_ID, {})
 
-        # Uninstall registry hooks. Because of the condition, this only happens
-        # on a fully loaded registry, and not on a registry being loaded.
-        if self.ready:
-            for model in env.values():
-                model._unregister_hook()
+            # Uninstall registry hooks. Because of the condition, this only happens
+            # on a fully loaded registry, and not on a registry being loaded.
+            if self.ready:
+                with profile_phase(cr, 'registry.setup_models.unregister_hooks'):
+                    for model in env.values():
+                        with profile_model_phase(
+                                cr, model._name, 'setup_models.unregister_hook'):
+                            model._unregister_hook()
 
-        lazy_property.reset_all(self)
+            with profile_phase(cr, 'registry.setup_models.reset_lazy_properties'):
+                lazy_property.reset_all(self)
 
-        # add manual models
-        if self._init_modules:
-            env['ir.model']._add_manual_models()
+            # add manual models
+            if self._init_modules:
+                with profile_phase(cr, 'registry.setup_models.add_manual_models'):
+                    env['ir.model']._add_manual_models()
 
-        # prepare the setup on all models
-        models = list(env.values())
-        for model in models:
-            model._prepare_setup()
+            # prepare the setup on all models
+            models = list(env.values())
+            with profile_phase(cr, 'registry.setup_models.prepare_models'):
+                for model in models:
+                    with profile_model_phase(
+                            cr, model._name, 'setup_models.prepare_model'):
+                        model._prepare_setup()
 
-        # do the actual setup from a clean state
-        self._m2m = {}
-        for model in models:
-            model._setup_base()
+            # do the actual setup from a clean state
+            self._m2m = {}
+            with profile_phase(cr, 'registry.setup_models.setup_base'):
+                for model in models:
+                    with profile_model_phase(
+                            cr, model._name, 'setup_models.setup_base'):
+                        model._setup_base()
 
-        for model in models:
-            model._setup_fields()
+            with profile_phase(cr, 'registry.setup_models.setup_fields'):
+                for model in models:
+                    with profile_model_phase(
+                            cr, model._name, 'setup_models.setup_fields'):
+                        model._setup_fields()
 
-        for model in models:
-            model._setup_complete()
+            with profile_phase(cr, 'registry.setup_models.setup_complete'):
+                for model in models:
+                    with profile_model_phase(
+                            cr, model._name, 'setup_models.setup_complete'):
+                        model._setup_complete()
 
-        self.registry_invalidated = True
+            self.registry_invalidated = True
 
-        # Reinstall registry hooks. Because of the condition, this only happens
-        # on a fully loaded registry, and not on a registry being loaded.
-        if self.ready:
-            for model in env.values():
-                model._register_hook()
+            # Reinstall registry hooks. Because of the condition, this only happens
+            # on a fully loaded registry, and not on a registry being loaded.
+            if self.ready:
+                with profile_phase(cr, 'registry.setup_models.register_hooks'):
+                    for model in env.values():
+                        with profile_model_phase(
+                                cr, model._name, 'setup_models.register_hook'):
+                            model._register_hook()
 
     def post_init(self, func, *args, **kwargs):
         """ Register a function to call at the end of :meth:`~.init_models`. """
         self._post_init_queue.append(partial(func, *args, **kwargs))
 
+    @profiled('registry.init_models', db_arg=1)
     def init_models(self, cr, model_names, context):
         """ Initialize a list of models (given by their name). Call methods
             ``_auto_init`` and ``init`` on each model to create or update the
@@ -323,20 +351,30 @@ class Registry(Mapping):
         # make sure the queue does not contain some leftover from a former call
         self._post_init_queue.clear()
 
-        for model in models:
-            model._auto_init()
-            model.init()
+        with profile_aggregate(cr, 'registry.init_models'):
+            with profile_phase(cr, 'registry.init_models.models'):
+                for model in models:
+                    with profile_model_phase(
+                            cr, model._name, 'init_models.model'):
+                        with profile_aggregate_measure('models.auto_init'):
+                            model._auto_init()
+                        with profile_aggregate_measure('models.init'):
+                            model.init()
 
-        while self._post_init_queue:
-            func = self._post_init_queue.popleft()
-            func()
+        with profile_phase(cr, 'registry.init_models.post_init'):
+            while self._post_init_queue:
+                func = self._post_init_queue.popleft()
+                func()
 
         if models:
-            models[0].recompute()
+            with profile_phase(cr, 'registry.init_models.recompute'):
+                models[0].recompute()
 
         # make sure all tables are present
-        self.check_tables_exist(cr)
+        with profile_phase(cr, 'registry.init_models.check_tables'):
+            self.check_tables_exist(cr)
 
+    @profiled('registry.check_tables_exist', db_arg=1)
     def check_tables_exist(self, cr):
         """
         Verify that all tables are present and try to initialize those that are missing.

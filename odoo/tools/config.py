@@ -286,6 +286,12 @@ class configmanager(object):
                          help="Absolute path to the GeoIP database file.")
         group.add_option("--encryption-key", dest="encryption_key", my_default='5ZsZ-p2iU_2mP6s7qIUSc4nrr2DhrG07_MEBYLvL8rI=',
                          help="Encryption Key used do criptografy values (default '123zYz').")
+        group.add_option("--startup-profiling", action="store_true",
+                         dest="startup_profiling", my_default=False,
+                         help="Profile registry startup phases using Python timers.")
+        group.add_option("--startup-profiling-models", action="store_true",
+                         dest="startup_profiling_models", my_default=False,
+                         help="Include per-model phases in startup profiling.")
         parser.add_option_group(group)
 
         if os.name == 'posix':
@@ -444,6 +450,7 @@ class configmanager(object):
             'osv_memory_count_limit', 'osv_memory_age_limit', 'max_cron_threads', 'unaccent',
             'data_dir',
             'server_wide_modules',
+            'startup_profiling', 'startup_profiling_models',
         ]
 
         posix_keys = [

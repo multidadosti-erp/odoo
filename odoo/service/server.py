@@ -59,6 +59,7 @@ from odoo.modules.registry import Registry
 from odoo.release import nt_service_name
 from odoo.tools import config
 from odoo.tools import stripped_sys_argv, dumpstacks, log_ormcache_stats
+from odoo.tools.startup_profile import profiled
 
 _logger = logging.getLogger(__name__)
 
@@ -1105,6 +1106,7 @@ class WorkerCron(Worker):
 
 server = None
 
+@profiled('server.load_server_wide_modules')
 def load_server_wide_modules():
     server_wide_modules = {'base', 'web'} | set(odoo.conf.server_wide_modules)
     for m in server_wide_modules:

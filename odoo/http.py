@@ -50,6 +50,7 @@ from .service.server import memory_info
 from .service import security, model as service_model
 from .tools.func import lazy_property
 from .tools import ustr, consteq, frozendict, pycompat, unique, date_utils
+from .tools.startup_profile import profiled, profile_phase
 
 from .modules.module import module_manifest
 
@@ -1317,8 +1318,9 @@ class Root(object):
 
     @lazy_property
     def nodb_routing_map(self):
-        _logger.info("Generating nondb routing")
-        return routing_map([''] + odoo.conf.server_wide_modules, True)
+        with profile_phase(None, 'http.routing_map.nodb'):
+            _logger.info("Generating nondb routing")
+            return routing_map([''] + odoo.conf.server_wide_modules, True)
 
     def __call__(self, environ, start_response):
         """ Handle a WSGI request
@@ -1328,6 +1330,7 @@ class Root(object):
             self.load_addons()
         return self.dispatch(environ, start_response)
 
+    @profiled('http.load_addons')
     def load_addons(self):
         """ Load all addons from addons path containing static files and
         controllers and configure them.  """

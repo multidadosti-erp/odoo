@@ -72,6 +72,7 @@ from .tools.misc import (
     str2bool,
 )
 from .tools.safe_eval import safe_eval
+from .tools.startup_profile import profile_aggregate_measure
 from .tools.translate import _
 from .tools import date_utils
 
@@ -3245,10 +3246,12 @@ class BaseModel(MetaModel('DummyModel', (object,), {'_register': False})):
 
         # 3. make sure that parent models determine their own fields, then add
         # inherited fields to cls
-        self._inherits_check()
+        with profile_aggregate_measure('relationships.inherits_check'):
+            self._inherits_check()
         for parent in self._inherits:
             self.env[parent]._setup_base()
-        self._add_inherited_fields()
+        with profile_aggregate_measure('relationships.inherited_fields'):
+            self._add_inherited_fields()
 
         # 4. initialize more field metadata
         cls._field_computed = {}            # fields computed with the same method
@@ -3274,8 +3277,15 @@ class BaseModel(MetaModel('DummyModel', (object,), {'_register': False})):
         # set up fields
         bad_fields = []
         for name, field in cls._fields.items():
+            if field.related:
+                category = 'fields.related'
+            elif field.compute:
+                category = 'fields.computed'
+            else:
+                category = 'fields.regular'
             try:
-                field.setup_full(self)
+                with profile_aggregate_measure(category):
+                    field.setup_full(self)
             except Exception:
                 if field.base_field.manual:
                     # Something goes wrong when setup a manual field.
@@ -3297,16 +3307,17 @@ class BaseModel(MetaModel('DummyModel', (object,), {'_register': False})):
             field.depends = tuple(name for name in field.depends if name != 'x_name')
 
         # map each field to the fields computed with the same method
-        groups = defaultdict(list)
-        for field in cls._fields.values():
-            if field.compute:
-                cls._field_computed[field] = group = groups[field.compute]
-                group.append(field)
-        for fields in groups.values():
-            compute_sudo = fields[0].compute_sudo
-            if not all(field.compute_sudo == compute_sudo for field in fields):
-                _logger.warning("%s: inconsistent 'compute_sudo' for computed fields: %s",
-                                self._name, ", ".join(field.name for field in fields))
+        with profile_aggregate_measure('fields.computed_groups'):
+            groups = defaultdict(list)
+            for field in cls._fields.values():
+                if field.compute:
+                    cls._field_computed[field] = group = groups[field.compute]
+                    group.append(field)
+            for fields in groups.values():
+                compute_sudo = fields[0].compute_sudo
+                if not all(field.compute_sudo == compute_sudo for field in fields):
+                    _logger.warning("%s: inconsistent 'compute_sudo' for computed fields: %s",
+                                    self._name, ", ".join(field.name for field in fields))
 
     @api.model
     def _setup_complete(self):
@@ -3319,10 +3330,12 @@ class BaseModel(MetaModel('DummyModel', (object,), {'_register': False})):
                 # dependencies of custom fields may not exist; ignore that case
                 exceptions = (Exception,) if field.base_field.manual else ()
                 with tools.ignore(*exceptions):
-                    field.setup_triggers(self)
+                    with profile_aggregate_measure('dependencies.triggers'):
+                        field.setup_triggers(self)
 
         # register constraints and onchange methods
-        cls._init_constraints_onchanges()
+        with profile_aggregate_measure('models.constraints_onchanges'):
+            cls._init_constraints_onchanges()
 
     @api.model
     def fields_get(self, allfields=None, attributes=None):

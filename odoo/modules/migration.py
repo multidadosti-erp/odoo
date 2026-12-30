@@ -14,6 +14,7 @@ import odoo.release as release
 import odoo.tools as tools
 from odoo.tools.parse_version import parse_version
 from odoo.tools import pycompat
+from odoo.tools.startup_profile import profile_phase, profiled
 
 if pycompat.PY2:
     import imp
@@ -78,11 +79,13 @@ class MigrationManager(object):
                 `-- foo.py                              # not processed
     """
 
+    @profiled('migration.manager.init', db_arg=1)
     def __init__(self, cr, graph):
         self.cr = cr
         self.graph = graph
         self.migrations = defaultdict(dict)
-        self._get_files()
+        with profile_phase(cr, 'migration.manager.scan_files'):
+            self._get_files()
 
     def _get_files(self):
         def get_scripts(path):
@@ -178,7 +181,11 @@ class MigrationManager(object):
                         continue
                     mod = None
                     try:
-                        mod = load_script(pyfile, name)
+                        with profile_phase(
+                                self.cr,
+                                'migration.%s.%s.load_script.%s' % (
+                                    pkg.name, stage, name)):
+                            mod = load_script(pyfile, name)
                         _logger.info('module %(addon)s: Running migration %(version)s %(name)s' % dict(strfmt, name=mod.__name__))
                         migrate = mod.migrate
                     except ImportError:
@@ -187,7 +194,11 @@ class MigrationManager(object):
                     except AttributeError:
                         _logger.error('module %(addon)s: Each %(stage)s-migration file must have a "migrate(cr, installed_version)" function' % strfmt)
                     else:
-                        migrate(self.cr, installed_version)
+                        with profile_phase(
+                                self.cr,
+                                'migration.%s.%s.execute.%s' % (
+                                    pkg.name, stage, name)):
+                            migrate(self.cr, installed_version)
                     finally:
                         if mod:
                             del mod

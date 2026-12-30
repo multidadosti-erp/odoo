@@ -24,6 +24,7 @@ from odoo.modules.module import (
     DEFAULT_CHECKSUM_EXCLUDE_PATTERNS, adapt_version, get_module_checksum,
     initialize_sys_path, load_openerp_module,
 )
+from odoo.tools.startup_profile import profiled, profile_model_phase, profile_phase
 
 _logger = logging.getLogger(__name__)
 _test_logger = logging.getLogger('odoo.tests')
@@ -200,6 +201,7 @@ def force_demo(cr):
     env['ir.module.module'].invalidate_cache(['demo'])
 
 
+@profiled('module.load_module_graph', db_arg=0)
 def load_module_graph(cr, graph, status=None, perform_checks=True,
                       skip_modules=None, report=None, models_to_check=None):
     """Migrates+Updates or Installs all module nodes from ``graph``
@@ -422,6 +424,7 @@ def _schedule_missing_dependencies_for_update_all(env):
             _UPDATE_ALL_LOG_PREFIX
         )
 
+@profiled('module.load_marked_modules', db_arg=0)
 def load_marked_modules(cr, graph, states, force, progressdict, report,
                         loaded_modules, perform_checks, models_to_check=None):
     """Loads modules marked with ``states``, adding them to ``graph`` and
@@ -432,11 +435,13 @@ def load_marked_modules(cr, graph, states, force, progressdict, report,
 
     processed_modules = []
     while True:
-        cr.execute("SELECT name from ir_module_module WHERE state IN %s" ,(tuple(states),))
-        module_list = [name for (name,) in cr.fetchall() if name not in graph]
+        with profile_phase(cr, 'module.load_marked_modules.state_check'):
+            cr.execute("SELECT name from ir_module_module WHERE state IN %s" ,(tuple(states),))
+            module_list = [name for (name,) in cr.fetchall() if name not in graph]
         if not module_list:
             break
-        graph.add_modules(cr, module_list, force)
+        with profile_phase(cr, 'module.load_marked_modules.graph_extension'):
+            graph.add_modules(cr, module_list, force)
         _logger.debug('Updating graph with %d more modules', len(module_list))
         loaded, processed = load_module_graph(
             cr, graph, progressdict, report=report, skip_modules=loaded_modules,
@@ -448,6 +453,7 @@ def load_marked_modules(cr, graph, states, force, progressdict, report,
             break
     return processed_modules
 
+@profiled('module.load_modules', db_arg=0)
 def load_modules(db, force_demo=False, status=None, update_module=False):
     update_started_at = time.time() if update_module else None
     initialize_sys_path()
@@ -520,7 +526,8 @@ def load_modules(db, force_demo=False, status=None, update_module=False):
 
         # STEP 1: LOAD BASE (must be done before module dependencies can be computed for later steps)
         graph = odoo.modules.graph.Graph()
-        graph.add_module(cr, 'base', force)
+        with profile_phase(cr, 'module.load_modules.graph.base'):
+            graph.add_module(cr, 'base', force)
         if not graph:
             _logger.critical('module base cannot be loaded! (hint: verify addons-path)')
             raise ImportError('Module `base` cannot be loaded! (hint: verify addons-path)')
@@ -584,68 +591,74 @@ def load_modules(db, force_demo=False, status=None, update_module=False):
         #              changed, and modules that depend on an uninstalled module
         #              will not be processed on the first pass.
         #              It's especially useful for migrations.
-        previously_processed = -1
-        while previously_processed < len(processed_modules):
-            previously_processed = len(processed_modules)
-            processed_modules += load_marked_modules(cr, graph,
-                ['installed', 'to upgrade', 'to remove'],
-                force, status, report, loaded_modules, update_module, models_to_check)
-            if update_module:
+        with profile_phase(cr, 'module.load_modules.marked_modules'):
+            previously_processed = -1
+            while previously_processed < len(processed_modules):
+                previously_processed = len(processed_modules)
                 processed_modules += load_marked_modules(cr, graph,
-                    ['to install'], force, status, report,
-                    loaded_modules, update_module, models_to_check)
+                    ['installed', 'to upgrade', 'to remove'],
+                    force, status, report, loaded_modules, update_module, models_to_check)
+                if update_module:
+                    processed_modules += load_marked_modules(cr, graph,
+                        ['to install'], force, status, report,
+                        loaded_modules, update_module, models_to_check)
 
         # check that all installed modules have been loaded by the registry after a migration/upgrade
-        cr.execute("SELECT name from ir_module_module WHERE state = 'installed' and name != 'studio_customization'")
-        module_list = [name for (name,) in cr.fetchall() if name not in graph]
-        if module_list:
-            _logger.error("Some modules are not loaded, some dependencies or manifest may be missing: %s", sorted(module_list))
+        with profile_phase(cr, 'module.load_modules.check_loaded_modules'):
+            cr.execute("SELECT name from ir_module_module WHERE state = 'installed' and name != 'studio_customization'")
+            module_list = [name for (name,) in cr.fetchall() if name not in graph]
+            if module_list:
+                _logger.error("Some modules are not loaded, some dependencies or manifest may be missing: %s", sorted(module_list))
 
         registry.loaded = True
         registry.setup_models(cr)
 
         # STEP 3.5: execute migration end-scripts
-        migrations = odoo.modules.migration.MigrationManager(cr, graph)
-        for package in graph:
-            migrations.migrate_module(package, 'end')
+        with profile_phase(cr, 'module.load_modules.migrations_end'):
+            migrations = odoo.modules.migration.MigrationManager(cr, graph)
+            for package in graph:
+                migrations.migrate_module(package, 'end')
 
         # check that new module dependencies have been properly installed after a migration/upgrade
-        cr.execute("SELECT name from ir_module_module WHERE state IN ('to install', 'to upgrade')")
-        module_list = [name for (name,) in cr.fetchall()]
-        if module_list:
-            _logger.error("Some modules have inconsistent states, some dependencies may be missing: %s", sorted(module_list))
+        with profile_phase(cr, 'module.load_modules.check_module_states'):
+            cr.execute("SELECT name from ir_module_module WHERE state IN ('to install', 'to upgrade')")
+            module_list = [name for (name,) in cr.fetchall()]
+            if module_list:
+                _logger.error("Some modules have inconsistent states, some dependencies may be missing: %s", sorted(module_list))
 
         # STEP 3.6: warn about missing NOT NULL constraints
-        for (table, column), err_msg in registry._notnull_errors.items():
-            msg = "Table %r: column %r: unable to set constraint NOT NULL\n%s"
-            _logger.warning(msg, table, column, err_msg)
-        registry._notnull_errors.clear()
+        with profile_phase(cr, 'module.load_modules.check_notnull_constraints'):
+            for (table, column), err_msg in registry._notnull_errors.items():
+                msg = "Table %r: column %r: unable to set constraint NOT NULL\n%s"
+                _logger.warning(msg, table, column, err_msg)
+            registry._notnull_errors.clear()
 
         # STEP 4: Finish and cleanup installations
         if processed_modules:
-            env = api.Environment(cr, SUPERUSER_ID, {})
-            cr.execute("""select model,name from ir_model where id NOT IN (select distinct model_id from ir_model_access)""")
-            for (model, name) in cr.fetchall():
-                if model in registry and not registry[model]._abstract and not registry[model]._transient:
-                    _logger.warning('The model %s has no access rules, consider adding one. E.g. access_%s,access_%s,model_%s,base.group_user,1,0,0,0',
-                        model, model.replace('.', '_'), model.replace('.', '_'), model.replace('.', '_'))
+            with profile_phase(cr, 'module.load_modules.processed_modules'):
+                env = api.Environment(cr, SUPERUSER_ID, {})
+                cr.execute("""select model,name from ir_model where id NOT IN (select distinct model_id from ir_model_access)""")
+                for (model, name) in cr.fetchall():
+                    if model in registry and not registry[model]._abstract and not registry[model]._transient:
+                        _logger.warning('The model %s has no access rules, consider adding one. E.g. access_%s,access_%s,model_%s,base.group_user,1,0,0,0',
+                            model, model.replace('.', '_'), model.replace('.', '_'), model.replace('.', '_'))
 
-            # Temporary warning while we remove access rights on osv_memory objects, as they have
-            # been replaced by owner-only access rights
-            cr.execute("""select distinct mod.model, mod.name from ir_model_access acc, ir_model mod where acc.model_id = mod.id""")
-            for (model, name) in cr.fetchall():
-                if model in registry and registry[model]._transient:
-                    _logger.warning('The transient model %s (%s) should not have explicit access rules!', model, name)
+                # Temporary warning while we remove access rights on osv_memory objects, as they have
+                # been replaced by owner-only access rights
+                cr.execute("""select distinct mod.model, mod.name from ir_model_access acc, ir_model mod where acc.model_id = mod.id""")
+                for (model, name) in cr.fetchall():
+                    if model in registry and registry[model]._transient:
+                        _logger.warning('The transient model %s (%s) should not have explicit access rules!', model, name)
 
-            cr.execute("SELECT model from ir_model")
-            for (model,) in cr.fetchall():
-                if model in registry:
-                    env[model]._check_removed_columns(log=True)
-                elif _logger.isEnabledFor(logging.INFO):    # more an info that a warning...
-                    _logger.log(25, "Model %s is declared but cannot be loaded! (Perhaps a module was partially removed or renamed)", model)
+                cr.execute("SELECT model from ir_model")
+                for (model,) in cr.fetchall():
+                    if model in registry:
+                        env[model]._check_removed_columns(log=True)
+                    elif _logger.isEnabledFor(logging.INFO):    # more an info that a warning...
+                        _logger.log(25, "Model %s is declared but cannot be loaded! (Perhaps a module was partially removed or renamed)", model)
 
-            # Cleanup orphan records
-            env['ir.model.data']._process_end(processed_modules)
+                # Cleanup orphan records
+                env['ir.model.data']._process_end(processed_modules)
 
         for kind in ('init', 'demo', 'update'):
             tools.config[kind] = {}
@@ -687,17 +700,19 @@ def load_modules(db, force_demo=False, status=None, update_module=False):
         #   - module B and C depend on A but not on each other;
         # The changes introduced by module C are not taken into account by the upgrade of B.
         if models_to_check:
-            registry.init_models(cr, list(models_to_check), {'models_to_check': True})
+            with profile_phase(cr, 'module.load_modules.verify_extended_fields'):
+                registry.init_models(cr, list(models_to_check), {'models_to_check': True})
 
         # STEP 6: verify custom views on every model
         if update_module:
-            env = api.Environment(cr, SUPERUSER_ID, {})
-            View = env['ir.ui.view']
-            for model in registry:
-                try:
-                    View._validate_custom_views(model)
-                except Exception as e:
-                    _logger.warning('invalid custom view(s) for model %s: %s', model, tools.ustr(e))
+            with profile_phase(cr, 'module.load_modules.validate_custom_views'):
+                env = api.Environment(cr, SUPERUSER_ID, {})
+                View = env['ir.ui.view']
+                for model in registry:
+                    try:
+                        View._validate_custom_views(model)
+                    except Exception as e:
+                        _logger.warning('invalid custom view(s) for model %s: %s', model, tools.ustr(e))
 
         if report.failures:
             _logger.error('At least one test failed when loading the modules.')
@@ -705,21 +720,25 @@ def load_modules(db, force_demo=False, status=None, update_module=False):
             _logger.info('Modules loaded.')
             checksum_module_names.update(processed_modules)
             if update_module and checksum_module_names:
-                env = api.Environment(cr, SUPERUSER_ID, {})
-                _save_module_checksums(
-                    env, checksum_module_names, current_module_checksums,
-                )
-                _logger.info('Saved checksums for %d updated modules.',
-                             len(checksum_module_names))
+                with profile_phase(cr, 'module.load_modules.save_checksums'):
+                    env = api.Environment(cr, SUPERUSER_ID, {})
+                    _save_module_checksums(
+                        env, checksum_module_names, current_module_checksums,
+                    )
+                    _logger.info('Saved checksums for %d updated modules.',
+                                 len(checksum_module_names))
 
         # STEP 8: call _register_hook on every model
         # This is done *exactly once* when the registry is being loaded. See the
         # management of those hooks in `Registry.setup_models`: all the calls to
         # setup_models() done here do not mess up with hooks, as registry.ready
         # is False.
-        env = api.Environment(cr, SUPERUSER_ID, {})
-        for model in env.values():
-            model._register_hook()
+        with profile_phase(cr, 'module.load_modules.register_hooks'):
+            env = api.Environment(cr, SUPERUSER_ID, {})
+            for model in env.values():
+                with profile_model_phase(
+                        cr, model._name, 'load_modules.register_hook'):
+                    model._register_hook()
 
         # STEP 9: save installed/updated modules for post-install tests
         registry.updated_modules += processed_modules
