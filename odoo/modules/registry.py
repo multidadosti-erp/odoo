@@ -27,7 +27,7 @@ from odoo.tools import (assertion_report, config, existing_tables,
 from odoo.tools.lru import LRU
 from odoo.tools.startup_profile import (
     profile_aggregate, profile_aggregate_measure, profile_model_phase,
-    profile_phase, profiled,
+    profile_phase, profile_sql_scope, profiled,
 )
 
 _logger = logging.getLogger(__name__)
@@ -267,7 +267,8 @@ class Registry(Mapping):
         """ Complete the setup of models.
             This must be called after loading modules and before using the ORM.
         """
-        with profile_aggregate(cr, 'registry.setup_models'):
+        with profile_sql_scope(), profile_aggregate(
+                cr, 'registry.setup_models'):
             env = odoo.api.Environment(cr, SUPERUSER_ID, {})
 
             # Uninstall registry hooks. Because of the condition, this only happens
@@ -299,9 +300,7 @@ class Registry(Mapping):
             self._m2m = {}
             with profile_phase(cr, 'registry.setup_models.setup_base'):
                 for model in models:
-                    with profile_model_phase(
-                            cr, model._name, 'setup_models.setup_base'):
-                        model._setup_base()
+                    model._setup_base()
 
             with profile_phase(cr, 'registry.setup_models.setup_fields'):
                 for model in models:

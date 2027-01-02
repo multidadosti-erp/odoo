@@ -30,6 +30,7 @@ from .tools import DEFAULT_SERVER_DATE_FORMAT as DATE_FORMAT
 from .tools import DEFAULT_SERVER_DATETIME_FORMAT as DATETIME_FORMAT
 from .tools.translate import html_translate, _
 from .tools.mimetypes import guess_mimetype
+from .tools.startup_profile import profile_aggregate_measure
 
 DATE_LENGTH = len(date.today().strftime(DATE_FORMAT))
 DATETIME_LENGTH = len(datetime.now().strftime(DATETIME_FORMAT))
@@ -366,7 +367,8 @@ class Field(MetaField('DummyField', (object,), {})):
 
     def new(self, **kwargs):
         """ Return a field of the same type as ``self``, with its own parameters. """
-        return type(self)(**kwargs)
+        with profile_aggregate_measure('setup_base.field.new'):
+            return type(self)(**kwargs)
 
     def __getattr__(self, name):
         """ Access non-slot field attribute. """

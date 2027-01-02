@@ -17,6 +17,7 @@ from odoo.modules.registry import Registry
 from odoo.osv import expression
 from odoo.tools import pycompat
 from odoo.tools.safe_eval import safe_eval
+from odoo.tools.startup_profile import profile_aggregate_count
 
 _logger = logging.getLogger(__name__)
 
@@ -933,6 +934,7 @@ class IrModelFields(models.Model):
 
     @tools.ormcache()
     def _all_manual_field_data(self):
+        profile_aggregate_count('setup_base.manual_fields.cache_body')
         cr = self._cr
         cr.execute("SELECT * FROM ir_model_fields WHERE state='manual'")
         result = defaultdict(dict)
@@ -942,6 +944,7 @@ class IrModelFields(models.Model):
 
     def _get_manual_field_data(self, model_name):
         """ Return the given model's manual field data. """
+        profile_aggregate_count('setup_base.manual_fields.lookup')
         return self._all_manual_field_data().get(model_name, {})
 
     def _instanciate_attrs(self, field_data):
@@ -1002,6 +1005,7 @@ class IrModelFields(models.Model):
 
     def _add_manual_fields(self, model):
         """ Add extra fields on model. """
+        profile_aggregate_count('setup_base.manual_fields.add_calls')
         fields_data = self._get_manual_field_data(model._name)
         for name, field_data in fields_data.items():
             if name not in model._fields and field_data['state'] == 'manual':

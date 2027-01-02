@@ -72,7 +72,9 @@ from .tools.misc import (
     str2bool,
 )
 from .tools.safe_eval import safe_eval
-from .tools.startup_profile import profile_aggregate_measure
+from .tools.startup_profile import (
+    profile_aggregate_count, profile_aggregate_measure, profiled_model,
+)
 from .tools.translate import _
 from .tools import date_utils
 
@@ -316,15 +318,16 @@ class BaseModel(MetaModel('DummyModel', (object,), {'_register': False})):
     @api.model
     def _add_field(self, name, field):
         """ Add the given ``field`` under the given ``name`` in the class """
-        cls = type(self)
-        # add field as an attribute and in cls._fields (for reflection)
-        if not isinstance(getattr(cls, name, field), Field):
-            _logger.warning("In model %r, field %r overriding existing value", cls._name, name)
-        setattr(cls, name, field)
-        cls._fields[name] = field
+        with profile_aggregate_measure('setup_base.field.add'):
+            cls = type(self)
+            # add field as an attribute and in cls._fields (for reflection)
+            if not isinstance(getattr(cls, name, field), Field):
+                _logger.warning("In model %r, field %r overriding existing value", cls._name, name)
+            setattr(cls, name, field)
+            cls._fields[name] = field
 
-        # basic setup of field
-        field.setup_base(self, name)
+            # basic setup of field
+            field.setup_base(self, name)
 
     @api.model
     def _pop_field(self, name):
@@ -3195,6 +3198,7 @@ class BaseModel(MetaModel('DummyModel', (object,), {'_register': False})):
         cls._model_cache_key = tuple(c for c in cls.mro() if getattr(c, 'pool', None) is None)
 
     @api.model
+    @profiled_model('setup_models.setup_base')
     def _setup_base(self):
         """ Determine the inherited and custom fields of the model. """
         cls = type(self)
@@ -3203,8 +3207,10 @@ class BaseModel(MetaModel('DummyModel', (object,), {'_register': False})):
 
         # 1. determine the proper fields of the model: the fields defined on the
         # class and magic fields, not the inherited or custom ones
-        cls0 = cls.pool.model_cache.get(cls._model_cache_key)
+        with profile_aggregate_measure('setup_base.model_cache.lookup'):
+            cls0 = cls.pool.model_cache.get(cls._model_cache_key)
         if cls0 and cls0._model_cache_key == cls._model_cache_key:
+            profile_aggregate_count('setup_base.model_cache.hit')
             # cls0 is either a model class from another registry, or cls itself.
             # The point is that it has the same base classes. We retrieve stuff
             # from cls0 to optimize the setup of cls. cls0 is guaranteed to be
@@ -3212,62 +3218,80 @@ class BaseModel(MetaModel('DummyModel', (object,), {'_register': False})):
             # therefore two registries are never set up at the same time.
 
             # remove fields that are not proper to cls
-            for name in OrderedSet(cls._fields) - cls0._proper_fields:
-                delattr(cls, name)
-                cls._fields.pop(name, None)
+            with profile_aggregate_measure(
+                    'setup_base.model_cache.remove_fields'):
+                for name in OrderedSet(cls._fields) - cls0._proper_fields:
+                    delattr(cls, name)
+                    cls._fields.pop(name, None)
             # collect proper fields on cls0, and add them on cls
-            for name in cls0._proper_fields:
-                field = cls0._fields[name]
-                # regular fields are shared, while related fields are setup from scratch
-                if not field.related:
-                    self._add_field(name, field)
-                else:
-                    self._add_field(name, field.new(**field.args))
-            cls._proper_fields = OrderedSet(cls._fields)
+            with profile_aggregate_measure(
+                    'setup_base.model_cache.restore_fields'):
+                for name in cls0._proper_fields:
+                    field = cls0._fields[name]
+                    # regular fields are shared, while related fields are setup from scratch
+                    if not field.related:
+                        self._add_field(name, field)
+                    else:
+                        self._add_field(name, field.new(**field.args))
+                cls._proper_fields = OrderedSet(cls._fields)
 
         else:
+            profile_aggregate_count('setup_base.model_cache.miss')
             # retrieve fields from parent classes, and duplicate them on cls to
             # avoid clashes with inheritance between different models
-            for name in cls._fields:
-                delattr(cls, name)
-            cls._fields = OrderedDict()
-            for name, field in sorted(getmembers(cls, Field.__instancecheck__), key=lambda f: f[1]._sequence):
-                # do not retrieve magic, custom and inherited fields
-                if not any(field.args.get(k) for k in ('automatic', 'manual', 'inherited')):
-                    self._add_field(name, field.new())
-            self._add_magic_fields()
+            with profile_aggregate_measure(
+                    'setup_base.model_cache.clear_fields'):
+                for name in cls._fields:
+                    delattr(cls, name)
+                cls._fields = OrderedDict()
+            with profile_aggregate_measure('setup_base.getmembers'):
+                members = getmembers(cls, Field.__instancecheck__)
+            with profile_aggregate_measure('setup_base.sort_fields'):
+                members = sorted(members, key=lambda f: f[1]._sequence)
+            with profile_aggregate_measure(
+                    'setup_base.model_cache.create_fields'):
+                for name, field in members:
+                    # do not retrieve magic, custom and inherited fields
+                    if not any(field.args.get(k) for k in ('automatic', 'manual', 'inherited')):
+                        self._add_field(name, field.new())
+            with profile_aggregate_measure('setup_base.magic_fields'):
+                self._add_magic_fields()
             cls._proper_fields = OrderedSet(cls._fields)
 
-        cls.pool.model_cache[cls._model_cache_key] = cls
+        with profile_aggregate_measure('setup_base.model_cache.store'):
+            cls.pool.model_cache[cls._model_cache_key] = cls
 
         # 2. add manual fields
         if self.pool._init_modules:
-            self.env['ir.model.fields']._add_manual_fields(self)
+            with profile_aggregate_measure('setup_base.manual_fields'):
+                self.env['ir.model.fields']._add_manual_fields(self)
 
         # 3. make sure that parent models determine their own fields, then add
         # inherited fields to cls
-        with profile_aggregate_measure('relationships.inherits_check'):
+        with profile_aggregate_measure('setup_base.inherits_check'):
             self._inherits_check()
         for parent in self._inherits:
+            profile_aggregate_count('setup_base.parent_models.call')
             self.env[parent]._setup_base()
-        with profile_aggregate_measure('relationships.inherited_fields'):
+        with profile_aggregate_measure('setup_base.inherited_fields'):
             self._add_inherited_fields()
 
         # 4. initialize more field metadata
-        cls._field_computed = {}            # fields computed with the same method
-        cls._field_inverses = Collector()   # inverse fields for related fields
-        cls._field_triggers = Collector()   # list of (field, path) to invalidate
-
-        cls._setup_done = True
+        with profile_aggregate_measure('setup_base.field_metadata'):
+            cls._field_computed = {}            # fields computed with the same method
+            cls._field_inverses = Collector()   # inverse fields for related fields
+            cls._field_triggers = Collector()   # list of (field, path) to invalidate
+            cls._setup_done = True
 
         # 5. determine and validate rec_name
-        if cls._rec_name:
-            assert cls._rec_name in cls._fields, \
-                "Invalid rec_name %s for model %s" % (cls._rec_name, cls._name)
-        elif 'name' in cls._fields:
-            cls._rec_name = 'name'
-        elif cls._custom and 'x_name' in cls._fields:
-            cls._rec_name = 'x_name'
+        with profile_aggregate_measure('setup_base.rec_name'):
+            if cls._rec_name:
+                assert cls._rec_name in cls._fields, \
+                    "Invalid rec_name %s for model %s" % (cls._rec_name, cls._name)
+            elif 'name' in cls._fields:
+                cls._rec_name = 'name'
+            elif cls._custom and 'x_name' in cls._fields:
+                cls._rec_name = 'x_name'
 
     @api.model
     def _setup_fields(self):
